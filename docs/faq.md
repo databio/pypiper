@@ -24,3 +24,12 @@ Usually, you only want to run a QC step if the result was created in the same pi
 
 If you have trouble with installation and it looks like one of these pieces of software is involved, please check the [`psutil` installation guide](https://github.com/giampaolo/psutil/blob/master/INSTALL.rst).
 
+
+## Why do I get `AttributeError: module 'pypiper' has no attribute ...`?
+
+You probably installed the wrong package. Pypiper is published on PyPI under the name `piper`. The PyPI package named `pypiper` is a different, unrelated project. Uninstall it and install the right one:
+
+```console
+pip uninstall pypiper
+pip install piper
+```
