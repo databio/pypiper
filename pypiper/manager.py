@@ -2166,7 +2166,8 @@ class PipelineManager(object):
             self.timestamp("### Pipeline failed at: ")
             total_time = datetime.timedelta(seconds=self.time_elapsed(self.starttime))
             self.info("Total time: " + str(total_time))
-            self.info("Failure reason: " + str(exc))
+            reason = str(exc) if isinstance(exc, str) else f"{type(exc).__name__}: {exc}"
+            self.info("Failure reason: " + reason)
             self.pipestat.set_status(
                 record_identifier=self._pipestat_manager.record_identifier,
                 status_identifier="failed",
