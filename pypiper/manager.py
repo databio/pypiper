@@ -2031,10 +2031,10 @@ class PipelineManager(object):
 
         self.info("Checkpointing: '{}'".format(stage))
         if os.path.isabs(stage):
-            check_fpath = stage
-        else:
-            check_fpath = _checkpoint_filepath(stage, pm=self)
-        return self._touch_checkpoint(check_fpath)
+            return self._touch_checkpoint(stage)
+        # This path already includes the output folder, so write it as-is;
+        # _touch_checkpoint would prepend a relative output folder again.
+        return self._write_checkpoint(_checkpoint_filepath(stage, pm=self))
 
     def _touch_checkpoint(self, check_file: str) -> bool:
         """
@@ -2067,7 +2067,17 @@ class PipelineManager(object):
             fpath = check_file
         else:
             fpath = _pipeline_filepath(self, filename=check_file)
+        return self._write_checkpoint(fpath)
 
+    def _write_checkpoint(self, fpath: str) -> bool:
+        """Create or update the checkpoint file at the given path.
+
+        Args:
+            fpath: Path of the checkpoint file, including the output folder.
+
+        Returns:
+            Whether the checkpoint file already existed.
+        """
         # Create/update timestamp for checkpoint, but base return value on
         # whether the action was a simple update or a novel creation.
         already_exists = os.path.isfile(fpath)

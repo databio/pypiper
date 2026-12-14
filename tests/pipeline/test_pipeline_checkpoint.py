@@ -140,3 +140,16 @@ def test_pipeline_reruns_downstream_stages_according_to_parameterization(
     with open(outpath, "r") as f:
         obs_lines = f.readlines()
     assert exp_lines == obs_lines
+
+
+def test_checkpoint_files_with_relative_outfolder(pl_name, tmpdir, monkeypatch):
+    """A relative output folder holds the checkpoint files directly."""
+    monkeypatch.chdir(tmpdir.strpath)
+    pipeline = get_pipeline(pl_name, "relative_out")
+    pipeline.run()
+    expected = {
+        os.path.join("relative_out", os.path.basename(_checkpoint_filepath(f, pipeline.manager)))
+        for f in pipeline.functions
+    }
+    assert expected == {os.path.normpath(f) for f in fetch_checkpoint_files(pipeline.manager)}
+    assert not os.path.exists(os.path.join("relative_out", "relative_out"))
