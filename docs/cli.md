@@ -79,6 +79,7 @@ Individual arguments just provided for convenience and standardization:
 - pypiper: `recover`, `new-start`, `dirty`, `follow`
 - common: `input`, `sample-name`
 - config: `config`
+- checkpoint: `start-point`, `stop-before`, `stop-after`
 - resource: `mem`, `cores`
 - looper: `config`, `output-parent`, `mem`, `cores`
 - ngs: `input`, `sample-name`, `input2`, `genome`, `single-or-paired`

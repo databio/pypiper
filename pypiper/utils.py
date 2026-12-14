@@ -851,7 +851,7 @@ def _determine_args(
         "pypiper": ["recover", "new-start", "dirty", "force-follow", "testmode"]
         + [*LOGGING_CLI_OPTDATA],
         "config": ["config"],
-        "checkpoint": ["stop-before", "stop-after"],
+        "checkpoint": ["start-point", "stop-before", "stop-after"],
         "resource": ["mem", "cores"],
         "looper": ["config", "output-parent", "mem", "cores", "pipeline-name"],
         "common": ["input", "sample-name"],

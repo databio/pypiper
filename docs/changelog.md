@@ -5,6 +5,7 @@
 - The "Failure reason" log line now includes the exception type, for example `Failure reason: KeyError: 'z_px'`.
 
 ### Fixed
+- The `checkpoint` argument group of `add_pypiper_args()` now adds `--start-point`, along with `--stop-before` and `--stop-after`.
 - `Pipeline.run()` now respects `new_start` (`-N`): it reruns every stage instead of skipping stages that have a checkpoint file.
 - Checkpoint files are written correctly when the output folder is a relative path. Before, the folder name was added twice and the run failed with `FileNotFoundError`.
 
