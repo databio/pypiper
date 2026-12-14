@@ -42,9 +42,9 @@ there are a few things Pypiper deliberately doesn't do:
 - Cluster submission. Pypiper pipelines are scripts. You can run them on
   whatever computing resources you have. We have divided cluster resource
   management into a separate project called
-  [looper](http://looper.readthedocs.io/). Pypiper builds individual,
+  [looper](https://pep.databio.org/looper/). Pypiper builds individual,
   single-sample pipelines that can be run one sample at a time.
-  [Looper](http://looper.readthedocs.io/) then processes groups of samples,
+  [Looper](https://pep.databio.org/looper/) then processes groups of samples,
   submitting appropriate pipelines to a cluster or server. The two projects are
   independent and can be used separately, keeping things simple and modular.
 
