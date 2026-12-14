@@ -241,7 +241,8 @@ class Pipeline(object):
             p.run(start_point="align")        # skip to alignment
             p.run(stop_after="trim")          # stop after trimming
 
-        Stages with existing checkpoint files from previous runs are skipped.
+        Stages with existing checkpoint files from previous runs are skipped,
+        unless the manager was created with new_start (CLI: -N).
         When execution resumes (e.g. after a crash), stages before start_point
         are skipped entirely, and stages between start_point and the first
         uncheckpointed stage are also skipped. Cannot specify both stop_before
@@ -332,7 +333,7 @@ class Pipeline(object):
             # TODO (cont.) the specified start point, either uncheckpointed or
             # TODO (cont.) for which the checkpoint file does not exist.
             # Look for checkpoint file.
-            if skip_mode and self.completed_stage(stage):
+            if skip_mode and not self.manager.new_start and self.completed_stage(stage):
                 print("Skipping completed checkpoint stage: {}".format(stage))
                 self.skipped.append(stage)
                 continue

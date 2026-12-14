@@ -2,6 +2,7 @@
 
 ## [0.16.0] -- unreleased
 ### Fixed
+- `Pipeline.run()` now respects `new_start` (`-N`): it reruns every stage instead of skipping stages that have a checkpoint file.
 - Checkpoint files are written correctly when the output folder is a relative path. Before, the folder name was added twice and the run failed with `FileNotFoundError`.
 
 ## [0.15.2] -- 2026-11-17
