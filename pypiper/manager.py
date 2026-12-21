@@ -2695,13 +2695,36 @@ class PipelineManager(object):
                     except Exception:
                         pass
             else:
-                self.info(
-                    "\nConditional flag found: " + str([os.path.basename(i) for i in flag_files])
-                )
-                self.info(
-                    "\nThese conditional files were left in place:\n\n- "
-                    + "\n- ".join(self.cleanup_list_conditional)
-                )
+                kept = [
+                    f
+                    for expr in self.cleanup_list_conditional
+                    for f in glob.glob(expr)
+                    if os.path.isfile(f) or os.path.isdir(f)
+                ]
+                if kept:
+                    flag_names = [os.path.basename(f) for f in flag_files]
+                    if len(flag_names) == 1:
+                        status = os.path.splitext(flag_names[0])[0].rsplit("_", 1)[-1]
+                        reason = "another pipeline in this folder has a {} flag".format(status)
+                    else:
+                        reason = "other pipelines in this folder have flags that are not completed"
+                    plural = len(kept) != 1
+                    self.info(
+                        "\nFinished. {n} temporary file{s} {were} kept instead of deleted:\n  {files}\n\n"
+                        "Temporary files were retained because {reason}:\n  {flags}\n\n"
+                        "Once {that} done, delete the kept file{s} with:\n  {script}".format(
+                            n=len(kept),
+                            s="s" if plural else "",
+                            were="were" if plural else "was",
+                            files="\n  ".join(kept),
+                            reason=reason,
+                            flags="\n  ".join(flag_names),
+                            that="that pipeline is"
+                            if len(flag_names) == 1
+                            else "those pipelines are",
+                            script=self.cleanup_file,
+                        )
+                    )
                 # Produce a cleanup script.
                 no_cleanup_script = []
                 for cleandir in self.cleanup_list_conditional:
