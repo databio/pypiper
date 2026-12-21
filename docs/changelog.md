@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.16.0] -- unreleased
+## [0.15.3] -- unreleased
 ### Changed
 - The "Failure reason" log line now includes the exception type, for example `Failure reason: KeyError: 'z_px'`.
 
