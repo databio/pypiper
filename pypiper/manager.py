@@ -297,7 +297,6 @@ class PipelineManager(object):
 
         self.javamem = str(int(int(self.mem[:-1]) * 0.95)) + self.mem[-1:]
 
-        self.container = None
         self.clean_initialized = False
 
         # Do some cores math for split processes
@@ -828,7 +827,6 @@ class PipelineManager(object):
         nofail: bool = False,
         clean: bool = False,
         follow: Callable | None = None,
-        container: str | None = None,
         default_return_code: int | None = 0,
     ) -> int | None:
         """Run a shell command with file-locking and target-based skipping.
@@ -862,7 +860,6 @@ class PipelineManager(object):
                 pipeline success, kept with --dirty).
             follow: Callable to run after command execution. Skipped if the
                 command was skipped (target existed), unless force_follow=True.
-            container: Docker container name for execution.
             default_return_code: Return code when command is skipped (target
                 existed). Default: 0.
 
@@ -1098,7 +1095,7 @@ class PipelineManager(object):
 
             if isinstance(cmd, list):  # Handle command lists
                 for cmd_i in cmd:
-                    list_ret, maxmem = self.callprint(cmd_i, shell, lock_file, nofail, container)
+                    list_ret, maxmem = self.callprint(cmd_i, shell, lock_file, nofail)
                     maxmem = max(maxmem) if isinstance(maxmem, Iterable) else maxmem
                     local_maxmem = max(local_maxmem, maxmem)
                     list_ret = (
@@ -1108,7 +1105,7 @@ class PipelineManager(object):
 
             else:  # Single command (most common)
                 process_return_code, local_maxmem = self.callprint(
-                    cmd, shell, lock_file, nofail, container
+                    cmd, shell, lock_file, nofail
                 )  # Run command
                 if isinstance(process_return_code, list):
                     process_return_code = _max_ret_code(process_return_code)
@@ -1213,7 +1210,6 @@ class PipelineManager(object):
         shell: bool | None = None,
         lock_file: str | None = None,
         nofail: bool = False,
-        container: str | None = None,
     ) -> tuple[list[int | None], list[float]]:
         """Execute a command, print it, and track memory usage.
 
@@ -1234,7 +1230,6 @@ class PipelineManager(object):
             shell: Force shell mode. None auto-detects from pipes/redirects.
             lock_file: Lock file name for this execution.
             nofail: If True, pipeline continues past nonzero return codes.
-            container: Docker container name for execution.
 
         Returns:
             Tuple of (return_codes_per_process, peak_memory_GB_per_process).
@@ -1284,10 +1279,6 @@ class PipelineManager(object):
                 hsh = None
             return hsh
 
-        if container:
-            self._warn_docker_deprecated()
-            cmd = "docker exec " + container + " " + cmd
-
         if self.testmode:
             self._report_command(cmd)
             return 0, 0
@@ -1319,7 +1310,6 @@ class PipelineManager(object):
             self.running_procs[processes[-1].pid] = {
                 "proc_name": _get_proc_name(param_list[i]["args"]),
                 "start_time": start_time,
-                "container": container,
                 "p": processes[-1],
                 "args_hash": make_hash(conc_cmd),
                 "local_proc_id": self.process_counter(),
@@ -2423,7 +2413,7 @@ class PipelineManager(object):
             # Close the preformat tag that we opened when the process was spawned.
             # record profile of any running processes before killing
             elapsed_time = time.time() - self.running_procs[pid]["start_time"]
-            process_peak_mem = self._memory_usage(pid, container=proc_dict["container"]) / 1e6
+            process_peak_mem = self._memory_usage(pid) / 1e6
             self._report_profile(
                 self.running_procs[pid]["proc_name"],
                 None,
@@ -2516,62 +2506,6 @@ class PipelineManager(object):
     def _atexit_register(*args: Any) -> None:
         """Convenience alias to register exit functions without having to import atexit in the pipeline."""
         atexit.register(*args)
-
-    def _warn_docker_deprecated(self) -> None:
-        """Warn, once per manager, that Docker support will be removed in 0.16."""
-        if getattr(self, "_docker_deprecation_warned", False):
-            return
-        self._docker_deprecation_warned = True
-        msg = (
-            "pypiper's Docker support (get_container() and the 'container' argument) is "
-            "deprecated and will be removed in 0.16. Run tools in containers with bulker "
-            "(https://bulker.io), or run the whole pipeline inside a container."
-        )
-        warnings.warn(msg, DeprecationWarning, stacklevel=3)
-        self.warning(msg)
-
-    def get_container(self, image: str, mounts: str | list[str]) -> None:
-        """Start a Docker container for running pipeline commands.
-
-        Deprecated: will be removed in 0.16. Use bulker, or run the whole
-        pipeline inside a container.
-
-        Example:
-            pm.get_container("nsheff/refgenie", ["/data", "/ref"])
-
-        Args:
-            image: Docker image name (e.g. "nsheff/refgenie").
-            mounts: Path or list of paths to mount into the container.
-        """
-        self._warn_docker_deprecated()
-        if isinstance(mounts, str):
-            mounts = [mounts]
-        cmd = "docker run -itd"
-        for mnt in mounts:
-            absmnt = os.path.abspath(mnt)
-            cmd += " -v " + absmnt + ":" + absmnt
-        cmd += " -v {cwd}:{cwd} --workdir={cwd}".format(cwd=os.getcwd())
-        cmd += " --user={uid}".format(uid=os.getuid())
-        cmd += " --volume=/etc/group:/etc/group:ro"
-        cmd += " --volume=/etc/passwd:/etc/passwd:ro"
-        cmd += " --volume=/etc/shadow:/etc/shadow:ro"
-        cmd += " --volume=/etc/sudoers.d:/etc/sudoers.d:ro"
-        cmd += " --volume=/tmp/.X11-unix:/tmp/.X11-unix:rw"
-        cmd += " " + image
-        container = self.checkprint(cmd).rstrip()
-        self.container = container
-        self.info("Using docker container: " + container)
-        self._atexit_register(self.remove_container, container)
-
-    def remove_container(self, container: str) -> None:
-        """Remove a Docker container by ID.
-
-        Args:
-            container: Docker container ID string.
-        """
-        self.info("Removing docker container. . .")
-        cmd = "docker rm -f " + container
-        self.callprint(cmd)
 
     def clean_add(self, regex: str | None, conditional: bool = False, manual: bool = False) -> None:
         """Register files for automatic deletion when the pipeline succeeds.
@@ -2757,9 +2691,7 @@ class PipelineManager(object):
                         + "\n- ".join(no_cleanup_script)
                     )
 
-    def _memory_usage(
-        self, pid: int | str = "self", category: str = "hwm", container: str | None = None
-    ) -> float | int:
+    def _memory_usage(self, pid: int | str = "self", category: str = "hwm") -> float | int:
         """
         Memory usage of the process in kilobytes.
 
@@ -2767,26 +2699,6 @@ class PipelineManager(object):
             pid (str): Process ID of process to check
             category (str): Memory type to check. 'hwm' for high water mark.
         """
-        if container:
-            # TODO: Put some debug output here with switch to Logger
-            # since this is relatively untested.
-            cmd = "docker stats " + container + " --format '{{.MemUsage}}' --no-stream"
-            mem_use_str = subprocess.check_output(cmd, shell=True).decode()
-
-            mem_num = re.findall(r"[\d\.]+", mem_use_str.split("/")[0])[0]
-            mem_scale = re.findall(r"[A-Za-z]+", mem_use_str.split("/")[0])[0]
-
-            mem_num = float(mem_num)
-            if mem_scale == "GiB":
-                return mem_num * 1e6
-            elif mem_scale == "MiB":
-                return mem_num * 1e3
-            elif mem_scale == "KiB":
-                return mem_num
-            else:
-                # What type is this?
-                return 0
-
         # Thanks Martin Geisler:
         status = None
         result = {"peak": 0, "rss": 0, "hwm": 0}
