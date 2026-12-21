@@ -35,6 +35,7 @@ from pipestat import PipestatError, PipestatManager
 from ubiquerg import parse_timedelta
 from yacman import load_yaml
 
+from .config import ConfigError, Section, unset_keys
 from .const import DEFAULT_SAMPLE_NAME, PROFILE_COLNAMES
 from .echo_dict import EchoDict
 
@@ -486,6 +487,10 @@ class PipelineManager(object):
                     config_to_load = default_config
                     self.debug("Using default pipeline config file: {}".format(config_to_load))
 
+        # Config sections handed out by load_config(), checked before the first command.
+        self._config_sections: list[Section] = []
+        self._config_validated = False
+
         # Finally load the config we found.
         if config_to_load is not None:
             self.debug("\nLoading config file: {}\n".format(config_to_load))
@@ -779,6 +784,41 @@ class PipelineManager(object):
     ###################################
     # Process calling functions
     ###################################
+    def load_config(self, section_class: type[Section], name: str) -> Section:
+        """Load one section of the pipeline config into a declared Section class.
+
+        Example:
+            class Tools(Section):
+                samtools: str
+
+            tools = pm.load_config(Tools, "tools")
+
+        Keys in the config file that the class does not declare are an error
+        here. Required keys may still be set by the pipeline afterwards; the
+        manager checks that all of them are set before it runs the first
+        command.
+
+        Args:
+            section_class: A pypiper.Section subclass declaring the keys.
+            name: Top-level key of the section in the config file.
+
+        Returns:
+            The loaded section.
+        """
+        data = self.config.get(name) if self.config is not None else None
+        section = section_class.load(data, name)
+        self._config_sections.append(section)
+        self._config_validated = False
+        return section
+
+    def _validate_config(self) -> None:
+        """Check, once, that every loaded config section has its required keys."""
+        if self._config_validated:
+            return
+        if unset := unset_keys(self._config_sections):
+            raise ConfigError("config keys not set: " + ", ".join(unset))
+        self._config_validated = True
+
     def run(
         self,
         cmd: str | list[str],
@@ -829,6 +869,7 @@ class PipelineManager(object):
         Returns:
             Return code (int). For command lists, the maximum return code.
         """
+        self._validate_config()
 
         def _max_ret_code(codes_list):
             """
@@ -1107,6 +1148,7 @@ class PipelineManager(object):
         Returns:
             Stripped stdout string from the command. Empty string in test mode.
         """
+        self._validate_config()
 
         self._report_command(cmd)
         if self.testmode:
@@ -1197,6 +1239,7 @@ class PipelineManager(object):
         Returns:
             Tuple of (return_codes_per_process, peak_memory_GB_per_process).
         """
+        self._validate_config()
         # The Popen shell argument works like this:
         # if shell=False, then we format the command (with split()) to be a list of command and its arguments.
         # Split the command to use shell=False;
@@ -2251,6 +2294,9 @@ class PipelineManager(object):
             status: Status flag string. Default: 'completed'.
         """
         self._stopped = True
+        if self._config_sections and not self._config_validated:
+            if unset := unset_keys(self._config_sections):
+                self.warning("Config was never validated; keys not set: " + ", ".join(unset))
         self.pipestat.set_status(
             record_identifier=self._pipestat_manager.record_identifier,
             status_identifier=status,
