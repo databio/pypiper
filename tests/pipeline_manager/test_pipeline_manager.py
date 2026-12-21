@@ -8,6 +8,7 @@ import time
 import pytest
 
 import pypiper
+from pypiper.const import DEFAULT_SAMPLE_NAME
 from pypiper.exceptions import SubprocessError
 from pypiper.utils import _pipeline_filepath
 
@@ -151,15 +152,15 @@ class TestStatusFlags:
         """Test setting completed status flag."""
         pp = single_pipeline_manager
         pp._set_status_flag("completed")
-        _assert_file(pp, "sample_pipeline_DEFAULT_SAMPLE_NAME_completed.flag")
+        _assert_file(pp, f"sample_pipeline_{DEFAULT_SAMPLE_NAME}_completed.flag")
 
     def test_status_flag_running(self, single_pipeline_manager):
         """Test setting running status flag clears completed."""
         pp = single_pipeline_manager
         pp._set_status_flag("completed")
         pp._set_status_flag("running")
-        _assert_not_file(pp, "sample_pipeline_DEFAULT_SAMPLE_NAME_testing.flag")
-        _assert_file(pp, "sample_pipeline_DEFAULT_SAMPLE_NAME_running.flag")
+        _assert_not_file(pp, f"sample_pipeline_{DEFAULT_SAMPLE_NAME}_testing.flag")
+        _assert_file(pp, f"sample_pipeline_{DEFAULT_SAMPLE_NAME}_running.flag")
 
 
 class TestLockWaiting:
