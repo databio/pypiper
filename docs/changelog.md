@@ -1,6 +1,9 @@
 # Changelog
 
 ## [0.15.3] -- unreleased
+### Deprecated
+- Docker support: `PipelineManager.get_container()`, `remove_container()`, and the `container` argument of `run()` and `callprint()`. Using them now logs a warning. They will be removed in 0.16. To run tools in containers, use [bulker](https://bulker.io) or run the whole pipeline inside a container.
+
 ### Changed
 - The end-of-run summary line "Total elapsed time (all runs)" is now "Total process time (all runs)". It sums the time of the commands that ran, not wall-clock time, so it can be shorter than the elapsed time of one run.
 - The "Failure reason" log line now includes the exception type, for example `Failure reason: KeyError: 'z_px'`.

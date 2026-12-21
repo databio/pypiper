@@ -1242,6 +1242,7 @@ class PipelineManager(object):
             return hsh
 
         if container:
+            self._warn_docker_deprecated()
             cmd = "docker exec " + container + " " + cmd
 
         if self.testmode:
@@ -2470,8 +2471,24 @@ class PipelineManager(object):
         """Convenience alias to register exit functions without having to import atexit in the pipeline."""
         atexit.register(*args)
 
+    def _warn_docker_deprecated(self) -> None:
+        """Warn, once per manager, that Docker support will be removed in 0.16."""
+        if getattr(self, "_docker_deprecation_warned", False):
+            return
+        self._docker_deprecation_warned = True
+        msg = (
+            "pypiper's Docker support (get_container() and the 'container' argument) is "
+            "deprecated and will be removed in 0.16. Run tools in containers with bulker "
+            "(https://bulker.io), or run the whole pipeline inside a container."
+        )
+        warnings.warn(msg, DeprecationWarning, stacklevel=3)
+        self.warning(msg)
+
     def get_container(self, image: str, mounts: str | list[str]) -> None:
         """Start a Docker container for running pipeline commands.
+
+        Deprecated: will be removed in 0.16. Use bulker, or run the whole
+        pipeline inside a container.
 
         Example:
             pm.get_container("nsheff/refgenie", ["/data", "/ref"])
@@ -2480,6 +2497,7 @@ class PipelineManager(object):
             image: Docker image name (e.g. "nsheff/refgenie").
             mounts: Path or list of paths to mount into the container.
         """
+        self._warn_docker_deprecated()
         if isinstance(mounts, str):
             mounts = [mounts]
         cmd = "docker run -itd"
