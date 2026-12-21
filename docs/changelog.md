@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.16.0] -- unreleased
+### Added
+- Strict declared config. A pipeline lists the config keys it expects on `Section` classes and loads them with `pm.load_config()`. A key in the config file that the pipeline does not declare is an error. A required key must be set, by the file or by the pipeline, before the first command runs; the manager checks this by itself. `ToolParams` covers a tool's `{params: "..."}` block, and `ConfigError` is raised on a mismatch. `pm.config` still works as before for pipelines that do not use this.
+
 ## [0.15.3] -- unreleased
 ### Changed
 - The "Failure reason" log line now includes the exception type, for example `Failure reason: KeyError: 'z_px'`.
