@@ -2,6 +2,7 @@
 
 ## [0.15.3] -- unreleased
 ### Changed
+- The end-of-run summary line "Total elapsed time (all runs)" is now "Total process time (all runs)". It sums the time of the commands that ran, not wall-clock time, so it can be shorter than the elapsed time of one run.
 - The "Failure reason" log line now includes the exception type, for example `Failure reason: KeyError: 'z_px'`.
 
 ### Fixed

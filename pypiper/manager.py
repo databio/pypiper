@@ -2272,7 +2272,7 @@ class PipelineManager(object):
         self.info("* " + "Elapsed time (this run)".rjust(30) + ":  " + elapsed_time_this_run)
         self.info(
             "* "
-            + "Total elapsed time (all runs)".rjust(30)
+            + "Total process time (all runs)".rjust(30)
             + ":  "
             + str(datetime.timedelta(seconds=round(self.get_elapsed_time())))
         )
