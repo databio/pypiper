@@ -40,6 +40,8 @@ pm = pypiper.PipelineManager(
 
 Pypiper does not look for a schema on its own. You have to pass the path.
 
+When a pipeline stops, pypiper reports two results of its own: `Time` (the run time) and `Success` (a timestamp). Both are strings. If your schema forbids results it does not list (`additionalProperties: false`), list these two as well, or the pipeline will fail at the end with `Can't report result 'Time'; not defined in schema`.
+
 ### Advanced features
 
 #### Configure custom pipestat options
