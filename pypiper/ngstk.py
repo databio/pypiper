@@ -1593,7 +1593,7 @@ class NGSTk:
 
     def calc_frip(self, input_bam: str, input_bed: str, threads: int = 4) -> str:
         """
-        Calculate fraction of reads in peaks.
+        Count the reads in peaks.
 
         A file of with a pool of sequencing reads and a file with peak call
         regions define the operation that will be performed. Thread count
@@ -1605,10 +1605,11 @@ class NGSTk:
             threads (int): number of threads samtools may use
 
         Returns:
-            float: fraction of reads in peaks defined in given peaks file
+            str: number of reads in peaks defined in given peaks file, as
+                printed by samtools (a count, not a fraction)
         """
         cmd = self.simple_frip(input_bam, input_bed, threads)
-        return subprocess.check_output(cmd.split(" "), shell=True).decode().strip()
+        return subprocess.check_output(cmd, shell=True).decode().strip()
 
     def simple_frip(self, input_bam: str, input_bed: str, threads: int = 4) -> str:
         cmd = "{} view".format(self.tools.samtools)

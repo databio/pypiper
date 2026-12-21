@@ -2276,7 +2276,13 @@ class PipelineManager(object):
             seen = {}
             for r in rows:
                 seen[r["cid"]] = r
-            return sum(r["runtime"].total_seconds() for r in seen.values())
+            # Processes in one piped command have separate cids but share a
+            # hash and run at the same time, so count each hash once (longest).
+            by_cmd = {}
+            for cid, r in seen.items():
+                key = r["hash"] if r["hash"] not in ("", "None") else ("cid", cid)
+                by_cmd[key] = max(by_cmd.get(key, 0), r["runtime"].total_seconds())
+            return sum(by_cmd.values())
         return self.time_elapsed(self.starttime)
 
     def stop_pipeline(self, status: str = COMPLETE_FLAG) -> None:

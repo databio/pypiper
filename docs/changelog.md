@@ -1,12 +1,15 @@
 # Changelog
 
-## [0.16.0] -- unreleased
+## [0.15.3] -- unreleased
 ### Changed
 - The "Failure reason" log line now includes the exception type, for example `Failure reason: KeyError: 'z_px'`.
 
 ### Fixed
 - The `checkpoint` argument group of `add_pypiper_args()` now adds `--start-point`, along with `--stop-before` and `--stop-after`.
 - `Pipeline.run()` now respects `new_start` (`-N`): it reruns every stage instead of skipping stages that have a checkpoint file.
+- `add_pypiper_args()` no longer fails with `ArgumentError: --silent` on a parser that already has the logmuse options from `logmuse.add_logging_options()`.
+- `NGSTk.calc_frip()` now runs the whole samtools command. Before, it ran `samtools` with no arguments. Its docstring now says it returns the count of reads in peaks, not a fraction.
+- Total elapsed time no longer counts a piped command once for each process in the pipe.
 - Checkpoint files are written correctly when the output folder is a relative path. Before, the folder name was added twice and the run failed with `FileNotFoundError`.
 
 ## [0.15.2] -- 2026-11-17
