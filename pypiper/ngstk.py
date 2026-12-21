@@ -1618,10 +1618,22 @@ class NGSTk:
         return cmd
 
     def calculate_frip(self, input_bam: str, input_bed: str, output: str, cpus: int = 4) -> str:
-        cmd = self.tools.sambamba + " depth region -t {0}".format(cpus)
+        """
+        Build a command that writes the number of reads in peaks to a file.
+
+        Args:
+            input_bam (str): sequencing reads file
+            input_bed (str): file with called peak regions
+            output (str): file to write the count to
+            cpus (int): number of threads sambamba may use
+
+        Returns:
+            str: command that writes one number to ``output`` (a count, not a
+                fraction). Each read is counted once.
+        """
+        cmd = self.tools.sambamba + " view -t {0} -c".format(cpus)
         cmd += " -L {0}".format(input_bed)
-        cmd += " {0}".format(input_bam)
-        cmd += " | awk '{{sum+=$5}} END {{print sum}}' > {0}".format(output)
+        cmd += " {0} > {1}".format(input_bam, output)
         return cmd
 
     def macs2_call_peaks(
