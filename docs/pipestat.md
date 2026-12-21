@@ -59,6 +59,17 @@ pm = pypiper.PipelineManager(
 )
 ```
 
+For any other pipestat option, pass `pipestat_kwargs`, a dictionary that is handed straight to pipestat using pipestat's own argument names:
+
+```python
+pm = pypiper.PipelineManager(
+  ...,
+  pipestat_kwargs={"project_name": "my_project", "flag_file_dir": "flags"},
+)
+```
+
+A key in `pipestat_kwargs` wins over the value pypiper would have passed.
+
 If your pipeline uses `add_pypiper_args` with the `pipestat` group, users can also set these on the command line, for example with `--pipestat-schema` and `--pipestat-results-file`. See [Automatic command-line arguments](cli.md).
 
 #### Use a database to store reported results

@@ -1,6 +1,10 @@
 # Changelog
 
 ## [0.15.3] -- unreleased
+### Added
+- `PipelineManager(pipestat_kwargs={...})`: a dictionary of extra options handed straight to pipestat, by pipestat's own names. Use it for pipestat options that have no pypiper argument, such as `project_name` or `flag_file_dir`.
+- `Pipeline.failed`: the stages marked `nofail` that failed during `run()`. When there are any, the pipeline logs a warning that names them before it finishes.
+
 ### Deprecated
 - Docker support: `PipelineManager.get_container()`, `remove_container()`, and the `container` argument of `run()` and `callprint()`. Using them now logs a warning. They will be removed in 0.16. To run tools in containers, use [bulker](https://bulker.io) or run the whole pipeline inside a container.
 
@@ -17,6 +21,7 @@
 - `NGSTk.calc_frip()` now runs the whole samtools command. Before, it ran `samtools` with no arguments. Its docstring now says it returns the count of reads in peaks, not a fraction.
 - `NGSTk.calculate_frip()` now counts reads with `sambamba view -c -L`. Before, it summed column 5 of `sambamba depth region`, which is the read count only for a 3-column BED file, so a peak file with more columns gave a wrong number. It also wrote an empty file when there were no peaks. The new count takes each read once, where the old one counted a read once for every peak it overlapped.
 - `NGSTk.macs2_call_peaks()` and `macs2_call_peaks_atacseq()` now accept the effective genome size as a number, or a MACS2 shortcut (`hs`, `mm`, `ce`, `dm`), in the `genome` argument. Before, any genome outside a fixed list of five names failed with a `KeyError`. An unknown name now gives a `ValueError` that lists the choices.
+- Test mode (`-T`, `--testmode`) no longer marks the pipeline as completed. A dry run used to write a `completed` status flag, report `Time` and `Success`, and delete files on the clean list, even though it ran nothing. Looper would then skip the sample as done. Test mode now leaves all of these alone. It is also now in the docs.
 - Total elapsed time no longer counts a piped command once for each process in the pipe.
 - Checkpoint files are written correctly when the output folder is a relative path. Before, the folder name was added twice and the run failed with `FileNotFoundError`.
 

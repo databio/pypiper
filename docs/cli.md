@@ -62,6 +62,7 @@ Individual arguments that are understood and used by pypiper:
 - `-N, --new-start`: Just recreate everything, even if it exists.
 - `-D, --dirty`: Disables automatic cleaning of temporary files, so all intermediate files will still exist after a pipeline run (either successful or failed). Useful for debugging a pipeline even if it succeeds.
 - `-F, --follow`: Runs all `follow-functions`, regardless of whether the accompanying command is run.
+- `-T, --testmode`: A dry run. Pypiper prints each command and writes it to the log, but runs nothing. It does not change the pipeline's status flag, does not report `Time` or `Success`, and does not delete intermediate files. Results your pipeline reports itself with `report_result()` are still written.
 - `-C, --config`: Pypiper pipeline config yaml file.
 
 Individual arguments just provided for convenience and standardization:

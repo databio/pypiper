@@ -142,6 +142,10 @@ class PipelineManager(object):
         pipestat_additional_properties: Allow results not in schema.
             None (default) uses schema's own setting.
         pipestat_result_formatter: Callable for formatting reported results.
+        pipestat_kwargs: Extra keyword arguments handed straight to pipestat
+            when its manager is built, using pipestat's own names (for
+            example ``{"project_name": "my_project"}``). A key given here
+            wins over the value pypiper would have passed.
     """
 
     def __init__(
@@ -169,6 +173,7 @@ class PipelineManager(object):
         pipestat_validate_results: bool | None = None,
         pipestat_additional_properties: bool | None = None,
         pipestat_result_formatter: Callable | None = None,
+        pipestat_kwargs: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # Params defines the set of options that could be updated via
@@ -412,7 +417,7 @@ class PipelineManager(object):
             # Pass record_identifier at construction so pipestat can fill a
             # {record_identifier} placeholder in the config's results_file_path.
             # Pypiper owns the record identity; it overrides any value in the config.
-            self._pipestat_manager = PipestatManager(
+            psm_kwargs = dict(
                 config_file=pipestat_config_resolved,
                 record_identifier=self.pipestat_record_identifier
                 or _get_arg(args_dict, "pipestat_sample_name")
@@ -420,12 +425,14 @@ class PipelineManager(object):
                 pipeline_type=self.pipestat_pipeline_type,
                 multi_pipelines=multi,
             )
+            psm_kwargs.update(pipestat_kwargs or {})
+            self._pipestat_manager = PipestatManager(**psm_kwargs)
             # Sync pipeline_stats_file to pipestat's actual results file location
             # so that _refresh_stats() reads from the correct file.
             if self._pipestat_manager.file:
                 self.pipeline_stats_file = self._pipestat_manager.file
         else:
-            self._pipestat_manager = PipestatManager.from_file_backend(
+            psm_kwargs = dict(
                 results_file_path=self.pipestat_results_file
                 or _get_arg(args_dict, "pipestat_results_file")
                 or self.pipeline_stats_file,
@@ -439,6 +446,8 @@ class PipelineManager(object):
                 validate_results=resolved_validate,
                 additional_properties=pipestat_additional_properties,
             )
+            psm_kwargs.update(pipestat_kwargs or {})
+            self._pipestat_manager = PipestatManager.from_file_backend(**psm_kwargs)
 
         # Set result formatter as property (removed from __init__)
         if pipestat_result_formatter:
@@ -701,10 +710,7 @@ class PipelineManager(object):
         self.info("* Sample name: " + self.pipestat_record_identifier + "\n")
         self.info("\n----------------------------------------\n")
         self.status = "running"
-        self.pipestat.set_status(
-            record_identifier=self._pipestat_manager.record_identifier,
-            status_identifier="running",
-        )
+        self._record_status("running")
 
         # Record the start in PIPE_profile and PIPE_commands output files so we
         # can trace which run they belong to
@@ -725,6 +731,22 @@ class PipelineManager(object):
                 + "\t".join(PROFILE_COLNAMES)
                 + "\n"
             )
+
+    def _record_status(self, status: str) -> None:
+        """Record the pipeline status with pipestat, except in test mode.
+
+        A dry run (testmode) runs no commands, so it must not mark the
+        pipeline as running, completed or failed.
+
+        Args:
+            status (str): Status name, for example "running" or "completed".
+        """
+        if self.testmode:
+            return
+        self.pipestat.set_status(
+            record_identifier=self._pipestat_manager.record_identifier,
+            status_identifier=status,
+        )
 
     def _set_status_flag(self, status: str) -> None:
         """
@@ -2180,10 +2202,7 @@ class PipelineManager(object):
             self.info("Total time: " + str(total_time))
             reason = str(exc) if isinstance(exc, str) else f"{type(exc).__name__}: {exc}"
             self.info("Failure reason: " + reason)
-            self.pipestat.set_status(
-                record_identifier=self._pipestat_manager.record_identifier,
-                status_identifier="failed",
-            )
+            self._record_status("failed")
 
         if isinstance(exc, str):
             exc = RuntimeError(exc)
@@ -2269,14 +2288,15 @@ class PipelineManager(object):
             status: Status flag string. Default: 'completed'.
         """
         self._stopped = True
-        self.pipestat.set_status(
-            record_identifier=self._pipestat_manager.record_identifier,
-            status_identifier=status,
-        )
-        self._cleanup()
+        self._record_status(status)
         elapsed_time_this_run = str(datetime.timedelta(seconds=self.time_elapsed(self.starttime)))
-        self.report_result("Time", elapsed_time_this_run, nolog=True)
-        self.report_result("Success", time.strftime("%m-%d-%H:%M:%S"), nolog=True)
+        if self.testmode:
+            # A dry run ran nothing: delete no files and claim no success.
+            self.info("Test mode: no commands were run, so status, Time and Success are unchanged.")
+        else:
+            self._cleanup()
+            self.report_result("Time", elapsed_time_this_run, nolog=True)
+            self.report_result("Success", time.strftime("%m-%d-%H:%M:%S"), nolog=True)
 
         self.info("\n### Pipeline completed. Epilogue")
         # print("* " + "Total elapsed time".rjust(20) + ":  "
