@@ -109,3 +109,12 @@ class TestNGSTkWithNGSTools:
         tk = NGSTk(pm=pm)
         assert isinstance(tk.tools, NGSTools)
         assert tk.tools.samtools == "samtools"
+
+
+def test_calc_frip_runs_whole_command():
+    """calc_frip passes the full command, not only its first word (#139)."""
+    tk = NGSTk()
+    tk.tools.samtools = "echo"
+    assert (
+        tk.calc_frip("reads.bam", "peaks.bed", threads=2) == "view -@ 2 -c -L peaks.bed reads.bam"
+    )
