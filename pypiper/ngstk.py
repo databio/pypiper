@@ -1657,7 +1657,10 @@ class NGSTk:
                 regard as treatment.
             output_dir (str): Path to output folder.
             sample_name (str): Name for the sample involved.
-            genome (str): Name of the genome assembly to use.
+            genome (str | int | float): Effective genome size for MACS2's
+                -g option: a number of bases, or one of the assembly names
+                pypiper knows (hg38, hg19, mm10, mm9, dr7), or a MACS2
+                shortcut (hs, mm, ce, dm).
             control_bams (str | Iterable[str]): Paths to files with data to
                 regard as control
             broad (bool): Whether to do broad peak calling.
@@ -1676,14 +1679,6 @@ class NGSTk:
         Returns:
             str: Command to run.
         """
-        sizes = {
-            "hg38": 2.7e9,
-            "hg19": 2.7e9,
-            "mm10": 1.87e9,
-            "dr7": 1.412e9,
-            "mm9": 1.87e9,
-        }
-
         # Whether to specify to MACS2 a value for statistical significance
         # can be either directly indicated, but if not, it's determined by
         # whether the mark is associated with broad peaks. By default, we
@@ -1720,23 +1715,53 @@ class NGSTk:
                 cmd += " --qvalue {}".format(qvalue)
             else:
                 cmd += " --pvalue {}".format(pvalue or 0.00001)
-        cmd += " -g {0} -n {1} --outdir {2}".format(sizes[genome], sample_name, output_dir)
+        cmd += " -g {0} -n {1} --outdir {2}".format(
+            self._macs2_genome_size(genome), sample_name, output_dir
+        )
 
         return cmd
 
-    def macs2_call_peaks_atacseq(
-        self, treatment_bam: str, output_dir: str, sample_name: str, genome: str
-    ) -> str:
-        genome_sizes = {
+    @staticmethod
+    def _macs2_genome_size(genome: str | int | float) -> str | int | float:
+        """Return the value to pass to MACS2 as -g (effective genome size).
+
+        Args:
+            genome (str | int | float): A number of bases (number or numeric
+                string), an assembly name pypiper knows, or a MACS2 shortcut.
+
+        Raises:
+            ValueError: If the value is none of these.
+        """
+        known = {
             "hg38": 2.7e9,
             "hg19": 2.7e9,
             "mm10": 1.87e9,
             "dr7": 1.412e9,
             "mm9": 1.87e9,
         }
+        if isinstance(genome, (int, float)) and not isinstance(genome, bool):
+            return genome
+        if genome in known:
+            return known[genome]
+        if genome in ("hs", "mm", "ce", "dm"):
+            return genome
+        try:
+            float(genome)
+        except (TypeError, ValueError):
+            raise ValueError(
+                "Unknown genome '{}' for MACS2. Give the effective genome size as "
+                "a number of bases, or one of: {}.".format(
+                    genome, ", ".join(sorted(known) + ["hs", "mm", "ce", "dm"])
+                )
+            ) from None
+        return genome
+
+    def macs2_call_peaks_atacseq(
+        self, treatment_bam: str, output_dir: str, sample_name: str, genome: str | int | float
+    ) -> str:
         cmd = self.tools.macs2 + " callpeak -t {0}".format(treatment_bam)
         cmd += " --nomodel --extsize 147 -g {0} -n {1} --outdir {2}".format(
-            genome_sizes[genome], sample_name, output_dir
+            self._macs2_genome_size(genome), sample_name, output_dir
         )
         return cmd
 

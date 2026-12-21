@@ -1217,8 +1217,7 @@ class PipelineManager(object):
                 self.warning("Warning: couldn't add memory use for process: {}".format(proc.pid))
                 return 0
 
-        def display_memory(memval):
-            return None if memval < 0 else "{}GB".format(round(memval, 3))
+        display_memory = self._format_memory
 
         def make_hash(o):
             """
@@ -1440,8 +1439,8 @@ class PipelineManager(object):
 
         info = "Process " + str(p.pid) + " returned: (" + str(p.returncode) + ")."
         if not shell:
-            info += " Peak memory: (Process: " + str(round(local_maxmem, 3)) + "GB;"
-            info += " Pipeline: " + str(round(self.peak_memory, 3)) + "GB)\n"
+            info += " Peak memory: (Process: {};".format(self._format_memory(local_maxmem))
+            info += " Pipeline: {})\n".format(self._format_memory(self.peak_memory))
 
         self.info(info + "\n")
         if p.returncode != 0:
@@ -1509,6 +1508,18 @@ class PipelineManager(object):
     ###################################
     # Logging functions
     ###################################
+
+    @staticmethod
+    def _format_memory(gigabytes: float) -> str | None:
+        """Format a memory value for the log, the same way everywhere.
+
+        Args:
+            gigabytes (float): Memory in GB; negative means not measured.
+
+        Returns:
+            str | None: For example "0.0021GB", or None if not measured.
+        """
+        return None if gigabytes < 0 else "{}GB".format(round(gigabytes, 4))
 
     def debug(self, msg: str, *args: Any, **kwargs: Any) -> None:
         self._logger.debug(msg, *args, **kwargs)
@@ -2281,8 +2292,7 @@ class PipelineManager(object):
             "* "
             + "Peak memory (this run)".rjust(30)
             + ":  "
-            + str(round(self.peak_memory, 4))
-            + " GB"
+            + str(self._format_memory(self.peak_memory))
         )
         # self.info("* " + "Total peak memory (all runs)".rjust(30) + ":  " +
         #     str(round(self.peak_memory, 4)) + " GB")

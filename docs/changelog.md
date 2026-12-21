@@ -6,6 +6,7 @@
 
 ### Changed
 - The end-of-run summary line "Total elapsed time (all runs)" is now "Total process time (all runs)". It sums the time of the commands that ran, not wall-clock time, so it can be shorter than the elapsed time of one run.
+- Memory figures in the log now all use one format (GB, four decimal places). Before, the per-command lines and the end-of-run "Peak memory" line were rounded differently, so they could disagree.
 - The "Failure reason" log line now includes the exception type, for example `Failure reason: KeyError: 'z_px'`.
 
 ### Fixed
@@ -14,6 +15,7 @@
 - `add_pypiper_args()` no longer fails with `ArgumentError: --silent` on a parser that already has the logmuse options from `logmuse.add_logging_options()`.
 - `NGSTk.calc_frip()` now runs the whole samtools command. Before, it ran `samtools` with no arguments. Its docstring now says it returns the count of reads in peaks, not a fraction.
 - `NGSTk.calculate_frip()` now counts reads with `sambamba view -c -L`. Before, it summed column 5 of `sambamba depth region`, which is the read count only for a 3-column BED file, so a peak file with more columns gave a wrong number. It also wrote an empty file when there were no peaks. The new count takes each read once, where the old one counted a read once for every peak it overlapped.
+- `NGSTk.macs2_call_peaks()` and `macs2_call_peaks_atacseq()` now accept the effective genome size as a number, or a MACS2 shortcut (`hs`, `mm`, `ce`, `dm`), in the `genome` argument. Before, any genome outside a fixed list of five names failed with a `KeyError`. An unknown name now gives a `ValueError` that lists the choices.
 - Total elapsed time no longer counts a piped command once for each process in the pipe.
 - Checkpoint files are written correctly when the output folder is a relative path. Before, the folder name was added twice and the run failed with `FileNotFoundError`.
 
