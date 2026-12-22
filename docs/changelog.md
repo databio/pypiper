@@ -11,7 +11,7 @@
 - `NGSTk.calc_frip()`, `simple_frip()` and `calculate_frip()`; see `count_reads_in_peaks()` above.
 - Docker support, deprecated in 0.15.3: `PipelineManager.get_container()`, `remove_container()`, and the `container` argument of `run()` and `callprint()`. It worked only with Docker on Linux, and it hid the real tool from pypiper's memory and process tracking. To run tools in containers, use [bulker](https://bulker.io) or run the whole pipeline inside a container. If you passed `default_return_code` to `run()` by position, pass it by name now.
 
-## [0.15.3] -- unreleased
+## [0.15.3] -- 2026-12-22
 ### Added
 - `PipelineManager(pipestat_kwargs={...})`: a dictionary of extra options handed straight to pipestat, by pipestat's own names. Use it for pipestat options that have no pypiper argument, such as `project_name` or `flag_file_dir`.
 - A docs guide, "Parallel commands in pypiper": why pypiper runs commands in order, and how to run commands at the same time when you need to.
