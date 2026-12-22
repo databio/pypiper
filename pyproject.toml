@@ -4,7 +4,7 @@ version = "0.15.2"
 description = "A lightweight python toolkit for gluing together restartable, robust command line pipelines"
 readme = "README.md"
 license = "BSD-2-Clause"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 authors = [
     { name = "Nathan Sheffield" },
     { name = "Johanna Klughammer" },
@@ -14,7 +14,6 @@ keywords = ["pipeline", "workflow", "restartable", "shell", "command-runner"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "License :: OSI Approved :: BSD License",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -53,9 +52,7 @@ plot = [
 ]
 test = [
     "pytest>=4.6.9",
-    "pytest-cov>=2.8.1",
     "hypothesis",
-    "pytest-remotedata",
 ]
 
 [tool.pytest.ini_options]

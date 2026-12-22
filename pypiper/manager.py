@@ -740,7 +740,7 @@ class PipelineManager(object):
         pipeline as running, completed or failed.
 
         Args:
-            status (str): Status name, for example "running" or "completed".
+            status: Status name, for example "running" or "completed".
         """
         if self.testmode:
             return
@@ -1240,8 +1240,6 @@ class PipelineManager(object):
                 self.warning("Warning: couldn't add memory use for process: {}".format(proc.pid))
                 return 0
 
-        display_memory = self._format_memory
-
         def make_hash(o):
             """
             Convert the object to string and hash it, return None in case of failure
@@ -1344,7 +1342,7 @@ class PipelineManager(object):
                 pid=current_pid,
                 cmd=self.running_procs[current_pid]["proc_name"],
                 ret=processes[i].returncode,
-                mem=display_memory(local_maxmems[i]),
+                mem=self._format_memory(local_maxmems[i]),
             )
 
             # report process profile
@@ -1393,7 +1391,7 @@ class PipelineManager(object):
         info = (
             "Elapsed time: " + str(datetime.timedelta(seconds=self.time_elapsed(start_time))) + "."
         )
-        info += " Running peak memory: {pipe}.".format(pipe=display_memory(self.peak_memory))
+        info += " Running peak memory: {pipe}.".format(pipe=self._format_memory(self.peak_memory))
         # if len(proc_wrapup_text) == 1:
         # info += " {}".format(proc_wrapup_text[0])
 
@@ -1537,10 +1535,10 @@ class PipelineManager(object):
         """Format a memory value for the log, the same way everywhere.
 
         Args:
-            gigabytes (float): Memory in GB; negative means not measured.
+            gigabytes: Memory in GB; negative means not measured.
 
         Returns:
-            str | None: For example "0.0021GB", or None if not measured.
+            For example "0.0021GB", or None if not measured.
         """
         return None if gigabytes < 0 else "{}GB".format(round(gigabytes, 4))
 
@@ -2312,8 +2310,6 @@ class PipelineManager(object):
             self.report_result("Success", time.strftime("%m-%d-%H:%M:%S"), nolog=True)
 
         self.info("\n### Pipeline completed. Epilogue")
-        # print("* " + "Total elapsed time".rjust(20) + ":  "
-        #       + str(datetime.timedelta(seconds=self.time_elapsed(self.starttime))))
         self.info("* " + "Elapsed time (this run)".rjust(30) + ":  " + elapsed_time_this_run)
         self.info(
             "* "
@@ -2327,8 +2323,6 @@ class PipelineManager(object):
             + ":  "
             + str(self._format_memory(self.peak_memory))
         )
-        # self.info("* " + "Total peak memory (all runs)".rjust(30) + ":  " +
-        #     str(round(self.peak_memory, 4)) + " GB")
 
         if not self.halted:
             t = time.strftime("%Y-%m-%d %H:%M:%S")

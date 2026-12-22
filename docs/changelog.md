@@ -14,6 +14,7 @@
 - The end-of-run summary line "Total elapsed time (all runs)" is now "Total process time (all runs)". It sums the time of the commands that ran, not wall-clock time, so it can be shorter than the elapsed time of one run.
 - The log message for conditional cleanup is clearer. When files added with `clean_add(..., conditional=True)` are kept because another pipeline in the folder is not completed, the log now lists the kept files, names the flag file that caused it, and gives the path of the cleanup script. The cleanup docs now describe conditional cleanup.
 - Memory figures in the log now all use one format (GB, four decimal places). Before, the per-command lines and the end-of-run "Peak memory" line were rounded differently, so they could disagree.
+- Python 3.10 is no longer supported; it reached end of life in October 2026. Pypiper now needs Python 3.11 or newer.
 - The profile file (`*_profile.tsv`) gets its run header with the first command that runs. A run that reuses every target no longer adds an empty header to the file.
 - The "Failure reason" log line now includes the exception type, for example `Failure reason: KeyError: 'z_px'`.
 

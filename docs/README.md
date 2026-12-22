@@ -26,16 +26,10 @@ These traits make pypiper ideally suited for **pipelines under active developmen
 
 ## Installing
 
-Releases are posted as [GitHub releases](https://github.com/databio/pypiper/releases), or you can install from PyPI using `pip`:
+Releases are posted as [GitHub releases](https://github.com/databio/pypiper/releases), or you can install from PyPI with [uv](https://docs.astral.sh/uv/). The package name on PyPI is `piper`:
 
-Global scope for single user:
 ```console
-pip install --user --upgrade piper
-```
-
-Within an active virtual environment:
-```console
-pip install --upgrade piper
+uv pip install piper
 ```
 
 ## Quick start

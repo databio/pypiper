@@ -1600,8 +1600,8 @@ class NGSTk:
         for samtools can be specified as well.
 
         Args:
-            input_bam (str): sequencing reads file
-            input_bed (str): file with called peak regions
+            input_bam: sequencing reads file
+            input_bed: file with called peak regions
             threads (int): number of threads samtools may use
 
         Returns:
@@ -1622,10 +1622,10 @@ class NGSTk:
         Build a command that writes the number of reads in peaks to a file.
 
         Args:
-            input_bam (str): sequencing reads file
-            input_bed (str): file with called peak regions
-            output (str): file to write the count to
-            cpus (int): number of threads sambamba may use
+            input_bam: sequencing reads file
+            input_bed: file with called peak regions
+            output: file to write the count to
+            cpus: number of threads sambamba may use
 
         Returns:
             str: command that writes one number to ``output`` (a count, not a
@@ -1657,7 +1657,7 @@ class NGSTk:
                 regard as treatment.
             output_dir (str): Path to output folder.
             sample_name (str): Name for the sample involved.
-            genome (str | int | float): Effective genome size for MACS2's
+            genome: Effective genome size for MACS2's
                 -g option: a number of bases, or one of the assembly names
                 pypiper knows (hg38, hg19, mm10, mm9, dr7), or a MACS2
                 shortcut (hs, mm, ce, dm).
@@ -1726,7 +1726,7 @@ class NGSTk:
         """Return the value to pass to MACS2 as -g (effective genome size).
 
         Args:
-            genome (str | int | float): A number of bases (number or numeric
+            genome: A number of bases (number or numeric
                 string), an assembly name pypiper knows, or a MACS2 shortcut.
 
         Raises:
