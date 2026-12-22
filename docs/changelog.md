@@ -4,6 +4,7 @@
 ### Added
 - `PipelineManager(pipestat_kwargs={...})`: a dictionary of extra options handed straight to pipestat, by pipestat's own names. Use it for pipestat options that have no pypiper argument, such as `project_name` or `flag_file_dir`.
 - A docs guide, "Parallel commands in pypiper": why pypiper runs commands in order, and how to run commands at the same time when you need to.
+- `PipelineManager.compress_add()`: mark files to be compressed with gzip when the pipeline completes, for files that are worth keeping but large. On a rerun, a target that pypiper compressed counts as done, and it is restored only if a later command has to run. See "Compressing files you keep" in the cleanup docs.
 - `Pipeline.failed`: the stages marked `nofail` that failed during `run()`. When there are any, the pipeline logs a warning that names them before it finishes.
 
 ### Deprecated
