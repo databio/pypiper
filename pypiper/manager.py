@@ -722,15 +722,9 @@ class PipelineManager(object):
                 + "\n\n"
             )
 
-        with open(self.pipeline_profile_file, "a") as myfile:
-            myfile.write(
-                "# Pipeline started at "
-                + time.strftime("%m-%d %H:%M:%S", time.localtime(self.starttime))
-                + "\n\n"
-                + "# "
-                + "\t".join(PROFILE_COLNAMES)
-                + "\n"
-            )
+        # The profile header is written with the first profiled command, so a
+        # run that reuses every target adds nothing to the profile file.
+        self._profile_header_written = False
 
     def _record_status(self, status: str) -> None:
         """Record the pipeline status with pipestat, except in test mode.
@@ -1682,6 +1676,16 @@ class PipelineManager(object):
             + str(rel_lock_name)
         )
         with open(self.pipeline_profile_file, "a") as myfile:
+            if not self._profile_header_written:
+                myfile.write(
+                    "# Pipeline started at "
+                    + time.strftime("%m-%d %H:%M:%S", time.localtime(self.starttime))
+                    + "\n\n"
+                    + "# "
+                    + "\t".join(PROFILE_COLNAMES)
+                    + "\n"
+                )
+                self._profile_header_written = True
             myfile.write(message_raw + "\n")
 
     def report_result(
