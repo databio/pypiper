@@ -16,6 +16,7 @@
 
 ### Fixed
 - `PipelineManager._kill_child_process()` no longer fails with `UnboundLocalError` when it has no process name to report.
+- Test mode (`-T`) no longer runs follow functions. A dry run makes no files, so a follow function that read its command's output, such as `NGSTk.check_fastq()`, crashed the dry run.
 - `NGSTk.plot_atacseq_insert_sizes()` works with current matplotlib and SciPy; it used functions both have removed. The areas it writes for the 2nd, 3rd and 4th nucleosome now use each peak's own weight, not the weight of the 1st.
 
 ### Removed

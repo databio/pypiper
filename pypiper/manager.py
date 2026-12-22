@@ -915,7 +915,8 @@ class PipelineManager(object):
         during execution to prevent parallel conflicts.
 
         Follow functions run only when the command actually executes (target
-        didn't exist), unless always_follow=True was set on the manager.
+        didn't exist), unless always_follow=True was set on the manager. In test
+        mode they never run.
 
         Args:
             cmd: Shell command string, or list of commands to run in sequence.
@@ -1040,6 +1041,10 @@ class PipelineManager(object):
             # Wrap the follow-up function so that the log shows what's going on.
             # additionally, the in_follow attribute is set to enable proper command count handling
             def call_follow() -> None:
+                # A dry run made no files, and a follow function usually reads them.
+                if self.testmode:
+                    self.info("Test mode: follow function was not run.")
+                    return
                 self.debug("Follow:")
                 self.in_follow = True
                 follow()

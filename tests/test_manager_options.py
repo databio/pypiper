@@ -32,6 +32,24 @@ def test_testmode_leaves_status_results_and_files_alone(tmp_path):
     assert pm.get_stat("Success") is None
 
 
+def test_testmode_skips_follow_functions(tmp_path):
+    """A dry run makes no files, so it must not call the function that reads them."""
+    out = str(tmp_path)
+    target = os.path.join(out, "made.txt")
+    called = []
+
+    def follow():
+        called.append(True)
+        open(target).close()
+
+    parser = pypiper.add_pypiper_args(argparse.ArgumentParser(), groups=["pypiper"])
+    pm = pypiper.PipelineManager("dry", out, args=parser.parse_args(["--testmode"]), multi=True)
+    pm.run("echo hi > " + target, target=target, follow=follow)
+    pm.stop_pipeline()
+
+    assert called == []
+
+
 def test_pipestat_kwargs_reach_pipestat(tmp_path):
     """Options given in pipestat_kwargs are used when pipestat is set up."""
     out = str(tmp_path / "out")
