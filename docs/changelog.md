@@ -7,8 +7,15 @@
 ### Changed
 - `NGSTk.count_reads_in_peaks()` replaces three methods that did the same job under misleading names: `calc_frip()`, `simple_frip()` and `calculate_frip()`. It builds a command that prints the number of reads that overlap a peak file, and its `tool` argument picks `samtools` (the default) or `sambamba`. To update a pipeline, replace `ngstk.simple_frip` with `ngstk.count_reads_in_peaks`. For `calculate_frip(bam, bed, output)`, use `count_reads_in_peaks(bam, bed, tool="sambamba") + " > " + output`.
 
+- The `NGSTk` counting functions now all return an integer: `count_lines()`, `count_lines_zip()`, `count_reads()`, `count_mapped_reads()`, `count_flag_reads()`, `count_uniquelymapping_reads()` and `count_concordant()`. Before, most returned the count as text, and `count_reads()` returned a float for FASTQ files. Code that wrapped the result in `int()` keeps working.
+
+### Fixed
+- `PipelineManager._kill_child_process()` no longer fails with `UnboundLocalError` when it has no process name to report.
+- `NGSTk.plot_atacseq_insert_sizes()` works with current matplotlib and SciPy; it used functions both have removed. The areas it writes for the 2nd, 3rd and 4th nucleosome now use each peak's own weight, not the weight of the 1st.
+
 ### Removed
 - `NGSTk.calc_frip()`, `simple_frip()` and `calculate_frip()`; see `count_reads_in_peaks()` above.
+- `NGSTk.bam2fastq()`. It built the same Picard command as `bam_to_fastq()`, which stays.
 - Docker support, deprecated in 0.15.3: `PipelineManager.get_container()`, `remove_container()`, and the `container` argument of `run()` and `callprint()`. It worked only with Docker on Linux, and it hid the real tool from pypiper's memory and process tracking. To run tools in containers, use [bulker](https://bulker.io) or run the whole pipeline inside a container. If you passed `default_return_code` to `run()` by position, pass it by name now.
 
 ## [0.15.3] -- 2026-12-22

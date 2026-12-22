@@ -2470,8 +2470,7 @@ class PipelineManager(object):
         if child_pid is None:
             return
 
-        if proc_name:
-            proc_string = " ({proc_name})".format(proc_name=proc_name)
+        proc_string = " ({})".format(proc_name) if proc_name else ""
 
         # First a gentle kill
         sys.stdout.flush()

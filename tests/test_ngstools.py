@@ -140,3 +140,16 @@ def test_macs2_genome_size_accepts_names_and_numbers():
     assert " -g mm " in tk.macs2_call_peaks_atacseq("t.bam", "out", "s1", "mm")
     with pytest.raises(ValueError, match="mm39"):
         tk.macs2_call_peaks("t.bam", "out", "s1", "mm39")
+
+
+def test_counting_functions_return_integers(tmp_path):
+    """Counts come back as int, so callers can do arithmetic on them (#43)."""
+    fastq = tmp_path / "reads.fastq"
+    fastq.write_text("@r1\nACGT\n+\nIIII\n@r2\nACGT\n+\nIIII\n")
+    tk = NGSTk()
+    assert tk.count_lines(str(fastq)) == 8
+    assert isinstance(tk.count_lines(str(fastq)), int)
+    assert tk.count_reads(str(fastq), paired_end=False) == 2
+    assert isinstance(tk.count_reads(str(fastq), paired_end=False), int)
+    assert tk.count_reads(str(fastq), paired_end=True) == 4
+    assert tk.count_reads(str(tmp_path / "reads.txt"), paired_end=False) == -1

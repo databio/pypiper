@@ -192,24 +192,6 @@ class NGSTk:
         cmd += " REMOVE_DUPLICATES=" + remove_duplicates
         return cmd
 
-    def bam2fastq(
-        self,
-        input_bam: str,
-        output_fastq: str,
-        output_fastq2: str | None = None,
-        unpaired_fastq: str | None = None,
-    ) -> str:
-        """Build command to convert BAM to FASTQ via Picard SamToFastq."""
-        self._ensure_folders(output_fastq, output_fastq2, unpaired_fastq)
-        cmd = self.tools.java + " -Xmx" + self.pm.javamem
-        cmd += " -jar " + self.tools.picard + " SamToFastq"
-        cmd += " INPUT={0}".format(input_bam)
-        cmd += " FASTQ={0}".format(output_fastq)
-        if output_fastq2 is not None and unpaired_fastq is not None:
-            cmd += " SECOND_END_FASTQ={0}".format(output_fastq2)
-            cmd += " UNPAIRED_FASTQ={0}".format(unpaired_fastq)
-        return cmd
-
     def bam_to_fastq(self, bam_file: str, out_fastq_pre: str, paired_end: bool) -> str:
         """Build Picard SamToFastq command for BAM to FASTQ conversion."""
         self.make_sure_path_exists(os.path.dirname(out_fastq_pre))
@@ -707,15 +689,15 @@ class NGSTk:
         else:
             return cmd
 
-    def count_lines(self, file_name: str) -> str:
+    def count_lines(self, file_name: str) -> int:
         """Count lines in a file using wc -l."""
         x = subprocess.check_output(
             "wc -l " + file_name + " | sed -E 's/^[[:space:]]+//' | cut -f1 -d' '",
             shell=True,
         )
-        return x.decode().strip()
+        return int(x.decode().strip())
 
-    def count_lines_zip(self, file_name: str) -> str:
+    def count_lines_zip(self, file_name: str) -> int:
         """Count lines in a gzipped file using zcat | wc -l."""
         x = subprocess.check_output(
             self.ziptool
@@ -724,7 +706,7 @@ class NGSTk:
             + " | wc -l | sed -E 's/^[[:space:]]+//' | cut -f1 -d' '",
             shell=True,
         )
-        return x.decode().strip()
+        return int(x.decode().strip())
 
     def get_chrs_from_bam(self, file_name: str) -> list[str]:
         """Extract chromosome names from a BAM file header via samtools."""
@@ -806,28 +788,28 @@ class NGSTk:
 
         return int(r1) + int(r2)
 
-    def count_flag_reads(self, file_name: str, flag: int | str, paired_end: bool) -> str:
+    def count_flag_reads(self, file_name: str, flag: int | str, paired_end: bool) -> int:
         """Count reads with a specific SAM flag value."""
 
         param = " -c -f" + str(flag)
         if file_name.endswith("sam"):
             param += " -S"
-        return self.samtools_view(file_name, param=param)
+        return int(self.samtools_view(file_name, param=param))
 
     def count_multimapping_reads(self, file_name: str, paired_end: bool) -> int:
         """Count reads flagged as multimapping (SAM flag 256)."""
-        return int(self.count_flag_reads(file_name, 256, paired_end))
+        return self.count_flag_reads(file_name, 256, paired_end)
 
-    def count_uniquelymapping_reads(self, file_name: str, paired_end: bool) -> str:
+    def count_uniquelymapping_reads(self, file_name: str, paired_end: bool) -> int:
         """Count reads that mapped to a unique position (exclude flag 256)."""
         param = " -c -F256"
         if file_name.endswith("sam"):
             param += " -S"
-        return self.samtools_view(file_name, param=param)
+        return int(self.samtools_view(file_name, param=param))
 
     def count_fail_reads(self, file_name: str, paired_end: bool) -> int:
         """Count reads that failed platform/vendor quality checks (SAM flag 512)."""
-        return int(self.count_flag_reads(file_name, 512, paired_end))
+        return self.count_flag_reads(file_name, 512, paired_end)
 
     def samtools_view(self, file_name: str, param: str, postpend: str = "") -> str:
         """Run samtools view with given parameters and optional post-processing pipe."""
@@ -836,7 +818,7 @@ class NGSTk:
         # with python 3.6 we could use argument: "encoding='UTF-8'""
         return subprocess.check_output(cmd, shell=True).decode().strip()
 
-    def count_reads(self, file_name: str, paired_end: bool) -> str | int | float:
+    def count_reads(self, file_name: str, paired_end: bool) -> int:
         """Count reads in a BAM/SAM/FASTQ file.
 
         Paired-end reads count as 2. Assumes paired-end FASTQs are split
@@ -845,6 +827,9 @@ class NGSTk:
         Args:
             file_name: Path to BAM/SAM/FASTQ file.
             paired_end: Whether the file contains paired-end reads.
+
+        Returns:
+            The number of reads, or -1 if the file is not BAM, SAM or FASTQ.
         """
 
         _, ext = os.path.splitext(file_name)
@@ -855,7 +840,7 @@ class NGSTk:
 
         if is_sam_or_bam(file_name):
             param_text = "-c" if ext == ".bam" else "-c -S"
-            return self.samtools_view(file_name, param=param_text)
+            return int(self.samtools_view(file_name, param=param_text))
         else:
             num_lines = (
                 self.count_lines_zip(file_name)
@@ -863,21 +848,21 @@ class NGSTk:
                 else self.count_lines(file_name)
             )
             divisor = 2 if paired_end else 4
-            return int(num_lines) / divisor
+            return num_lines // divisor
 
-    def count_concordant(self, aligned_bam: str) -> str:
+    def count_concordant(self, aligned_bam: str) -> int:
         """Count reads aligned concordantly exactly once (YT:Z:CP flag)."""
         cmd = self.tools.samtools + " view " + aligned_bam + " | "
         cmd += "grep 'YT:Z:CP'" + " | uniq -u | wc -l | sed -E 's/^[[:space:]]+//'"
 
-        return subprocess.check_output(cmd, shell=True).decode().strip()
+        return int(subprocess.check_output(cmd, shell=True).decode().strip())
 
-    def count_mapped_reads(self, file_name: str, paired_end: bool) -> str | int:
+    def count_mapped_reads(self, file_name: str, paired_end: bool) -> int:
         """Count mapped reads in a BAM/SAM file (excludes unmapped, flag -F4)."""
         if file_name.endswith("bam"):
-            return self.samtools_view(file_name, param="-c -F4")
+            return int(self.samtools_view(file_name, param="-c -F4"))
         if file_name.endswith("sam"):
-            return self.samtools_view(file_name, param="-c -F4 -S")
+            return int(self.samtools_view(file_name, param="-c -F4 -S"))
         return -1
 
     def sam_conversions(self, sam_file: str, depth: bool = True) -> str:
@@ -1296,11 +1281,11 @@ class NGSTk:
         """
         try:
             import matplotlib
-            import matplotlib.mlab as mlab
             import numpy as np
             import pysam
-            from scipy.integrate import simps
+            from scipy.integrate import simpson
             from scipy.optimize import curve_fit
+            from scipy.stats import norm
 
             matplotlib.use("Agg")
             import matplotlib.pyplot as plt
@@ -1318,7 +1303,7 @@ class NGSTk:
         def get_fragment_sizes(bam: str, max_insert: int = 1500) -> Any:
             frag_sizes = list()
 
-            bam = pysam.Samfile(bam, "rb")
+            bam = pysam.AlignmentFile(bam, "rb")
 
             for i, read in enumerate(bam):
                 if read.tlen < max_insert:
@@ -1336,10 +1321,10 @@ class NGSTk:
             nfr[:smallest_insert] = 0
 
             return (
-                mlab.normpdf(x, m1, s1) * w1
-                + mlab.normpdf(x, m2, s2) * w2
-                + mlab.normpdf(x, m3, s3) * w3
-                + mlab.normpdf(x, m4, s4) * w4
+                norm.pdf(x, m1, s1) * w1
+                + norm.pdf(x, m2, s2) * w2
+                + norm.pdf(x, m3, s3) * w3
+                + norm.pdf(x, m4, s4) * w4
                 + nfr
             )
 
@@ -1392,13 +1377,13 @@ class NGSTk:
         plt.figure(figsize=(12, 12))
 
         # Plot distribution
-        plt.hist(frag_sizes, numBins, histtype="step", ec="k", normed=1, alpha=0.5)
+        plt.hist(frag_sizes, numBins, histtype="step", ec="k", density=True, alpha=0.5)
 
         # Plot nucleosomal fits
-        plt.plot(x, mlab.normpdf(x, m1, s1) * w1, "r-", lw=1.5, label="1st nucleosome")
-        plt.plot(x, mlab.normpdf(x, m2, s2) * w2, "g-", lw=1.5, label="2nd nucleosome")
-        plt.plot(x, mlab.normpdf(x, m3, s3) * w3, "b-", lw=1.5, label="3rd nucleosome")
-        plt.plot(x, mlab.normpdf(x, m4, s4) * w4, "c-", lw=1.5, label="4th nucleosome")
+        plt.plot(x, norm.pdf(x, m1, s1) * w1, "r-", lw=1.5, label="1st nucleosome")
+        plt.plot(x, norm.pdf(x, m2, s2) * w2, "g-", lw=1.5, label="2nd nucleosome")
+        plt.plot(x, norm.pdf(x, m3, s3) * w3, "b-", lw=1.5, label="3rd nucleosome")
+        plt.plot(x, norm.pdf(x, m4, s4) * w4, "c-", lw=1.5, label="4th nucleosome")
 
         # Plot nucleosome-free fit
         nfr = expo(x, 2.9e-02, 2.8e-02)
@@ -1417,26 +1402,26 @@ class NGSTk:
         # Integrate curves and get areas under curve
         areas = [
             ["fraction", "area under curve", "max density"],
-            ["Nucleosome-free fragments", simps(nfr), max(nfr)],
+            ["Nucleosome-free fragments", simpson(nfr), max(nfr)],
             [
                 "1st nucleosome",
-                simps(mlab.normpdf(x, m1, s1) * w1),
-                max(mlab.normpdf(x, m1, s1) * w1),
+                simpson(norm.pdf(x, m1, s1) * w1),
+                max(norm.pdf(x, m1, s1) * w1),
             ],
             [
                 "2nd nucleosome",
-                simps(mlab.normpdf(x, m2, s2) * w1),
-                max(mlab.normpdf(x, m2, s2) * w2),
+                simpson(norm.pdf(x, m2, s2) * w2),
+                max(norm.pdf(x, m2, s2) * w2),
             ],
             [
                 "3rd nucleosome",
-                simps(mlab.normpdf(x, m3, s3) * w1),
-                max(mlab.normpdf(x, m3, s3) * w3),
+                simpson(norm.pdf(x, m3, s3) * w3),
+                max(norm.pdf(x, m3, s3) * w3),
             ],
             [
                 "4th nucleosome",
-                simps(mlab.normpdf(x, m4, s4) * w1),
-                max(mlab.normpdf(x, m4, s4) * w4),
+                simpson(norm.pdf(x, m4, s4) * w4),
+                max(norm.pdf(x, m4, s4) * w4),
             ],
         ]
 
