@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.15.3] -- unreleased
+## [0.15.3] -- 2026-12-22
 ### Added
 - `PipelineManager(pipestat_kwargs={...})`: a dictionary of extra options handed straight to pipestat, by pipestat's own names. Use it for pipestat options that have no pypiper argument, such as `project_name` or `flag_file_dir`.
 - A docs guide, "Parallel commands in pypiper": why pypiper runs commands in order, and how to run commands at the same time when you need to.
