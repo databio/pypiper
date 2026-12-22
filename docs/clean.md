@@ -33,12 +33,8 @@ pm.compress_add("aligned.sam")
 
 Like the clean list, the compress list takes a filename or a glob pattern, and nothing happens right away. When the pipeline completes successfully, pypiper first deletes the files on the clean list, then compresses the files on the compress list with gzip (or `pigz`, if it is installed and the pipeline has more than one core). Each file is replaced by a `.gz` file with the same name. Nothing is compressed if the pipeline fails or halts, or if it was run with `--dirty`. A file on both lists is deleted.
 
-Pypiper remembers which files it compressed, in a file named `PIPELINE_compressed.txt` in the output folder. On a rerun, a target that pypiper compressed counts as done, so its command is skipped, just as if the plain file were there. A `.gz` file that pypiper did not make itself never stands in for a target.
+Pypiper records which files it compressed in a small table, `PIPELINE_compressed.tsv` in the output folder, with the target, the compressed file and the date. On a rerun, when pypiper checks a target that is missing and finds it in that table, it decompresses the file right there. The target then exists, so its command is skipped, and every later step finds the plain file. At the end of the run the file is compressed again. A `.gz` file that pypiper did not make itself never stands in for a target.
 
-If a later command does have to run on a rerun, it may need to read one of the compressed files. So before the first command that really runs, pypiper restores (decompresses) the compressed targets it has skipped so far. At the end of the run they are compressed again. A rerun with nothing to do restores nothing.
+This means a rerun decompresses each compressed target and compresses it again, even when there is nothing else to do. Use the compress list for files where that cost is small next to the disk space saved.
 
-There are three limits:
-
-- Only commands run through `pm.run()`, `pm.callprint()` or `pm.checkprint()` trigger a restore. If your pipeline reads a file directly in Python code, pypiper cannot know, and on a rerun the file may still be compressed. Do not put such a file on the compress list.
-- Pypiper does not know which command reads which file. A command with no target, and every `pm.checkprint()` call, always runs, so on a rerun it restores the compressed targets checked before it, and they are compressed again at the end. Compression saves the most time in pipelines where a finished rerun runs no commands.
-- Do not compress a file that another pipeline in the same folder reads. The other pipeline would not find the plain file.
+Do not compress a file that another pipeline in the same folder reads. The other pipeline would not find the plain file.

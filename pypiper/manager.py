@@ -371,11 +371,10 @@ class PipelineManager(object):
         self.cleanup_list_conditional = []
 
         # Files to compress when the pipeline completes (see compress_add).
-        # The manifest lists the files pypiper compressed in earlier runs, so
-        # a rerun can accept `file.gz` in place of a missing target.
+        # The record lists the files pypiper compressed in earlier runs, so a
+        # rerun can restore a missing target from its compressed copy.
         self.compress_list = []
-        self._compressed_pending = []
-        self.compressed_file = _pipeline_filepath(self, suffix="_compressed.txt")
+        self.compressed_file = _pipeline_filepath(self, suffix="_compressed.tsv")
 
         # Register handler functions to deal with interrupt and termination signals;
         # If received, we would then clean up properly (set pipeline status to FAIL, etc).
@@ -983,12 +982,7 @@ class PipelineManager(object):
                 and not local_newstart
             ):
                 for tgt in target:
-                    if not os.path.exists(tgt):
-                        self.info(
-                            "Target exists in compressed form: `{tgt}.gz`. "
-                            "Skipping this step.".format(tgt=tgt)
-                        )
-                    else:
+                    if os.path.exists(tgt):
                         self.info(
                             "Target exists: `{tgt}`. Skipping this step. "
                             "To force re-computation, use new_start=True (CLI: -N).".format(tgt=tgt)
@@ -1141,8 +1135,6 @@ class PipelineManager(object):
         if self.testmode:
             return ""
 
-        self._restore_compressed()
-
         likely_shell = _check_shell(cmd, shell)
 
         if shell is None:
@@ -1278,10 +1270,6 @@ class PipelineManager(object):
         if self.testmode:
             self._report_command(cmd)
             return 0, 0
-
-        # A command is about to run; it may read a file that an earlier run
-        # compressed, so put those files back first.
-        self._restore_compressed()
 
         self.debug("Command: {}".format(cmd))
         param_list = _parse_cmd(cmd, shell)
@@ -2669,9 +2657,10 @@ class PipelineManager(object):
         and only when the pipeline completes. Nothing is compressed if the
         PipelineManager was created with dirty=True.
 
-        On a rerun, a target that pypiper compressed counts as done, so its
-        command is skipped. If a later command has to run, the compressed
-        files are restored first and compressed again at the end.
+        Pypiper records what it compressed. On a rerun, a target that it
+        compressed is decompressed when its step is checked, so the step is
+        skipped and later steps find the file. It is compressed again at the
+        end.
 
         Args:
             regex: Unix glob pattern or filename to compress. None is a no-op.
@@ -2680,29 +2669,45 @@ class PipelineManager(object):
             return
         self.compress_list.append(regex)
 
-    def _read_compressed_manifest(self) -> set[str]:
-        """Return the absolute paths of files pypiper compressed in earlier runs."""
+    def _read_compressed_record(self) -> dict[str, str]:
+        """Return the files pypiper compressed in earlier runs.
+
+        The record is a table with one row per file: target, compressed file
+        and date, with paths relative to the output folder.
+
+        Returns:
+            Absolute target path mapped to the date it was compressed.
+        """
         try:
             with open(self.compressed_file) as f:
-                lines = [line.strip() for line in f]
+                rows = [line.rstrip("\n").split("\t") for line in f]
         except FileNotFoundError:
-            return set()
-        return {os.path.abspath(os.path.join(self.outfolder, line)) for line in lines if line}
+            return {}
+        return {
+            os.path.abspath(os.path.join(self.outfolder, row[0])): row[2]
+            for row in rows[1:]
+            if len(row) == 3
+        }
 
     def _target_satisfied(self, path: str) -> bool:
-        """Say whether a target exists, plain or as a copy pypiper compressed.
+        """Say whether a target exists, restoring it if pypiper compressed it.
 
-        A compressed target is remembered in `_compressed_pending`, so it can
-        be restored if a later command really has to run.
+        A missing target that is in the record of compressed files is
+        decompressed here, so the step is skipped and later steps find the
+        plain file. A `.gz` file that is not in the record is ignored.
+
+        Raises:
+            subprocess.CalledProcessError: if the file cannot be decompressed.
         """
         if os.path.exists(path):
             return True
         abspath = os.path.abspath(path)
-        if os.path.isfile(abspath + ".gz") and abspath in self._read_compressed_manifest():
-            if abspath not in self._compressed_pending:
-                self._compressed_pending.append(abspath)
-            return True
-        return False
+        if not os.path.isfile(abspath + ".gz") or abspath not in self._read_compressed_record():
+            return False
+        if not self.testmode:
+            self.info("Restoring compressed target: `{}.gz`".format(path))
+            subprocess.run(self._ziptool() + ["-d", abspath + ".gz"], check=True)
+        return True
 
     def _ziptool(self) -> list[str]:
         """Return the compression command: pigz with several cores, else gzip."""
@@ -2714,27 +2719,14 @@ class PipelineManager(object):
             return ["pigz", "-f", "-p", str(cores)]
         return ["gzip", "-f"]
 
-    def _restore_compressed(self) -> None:
-        """Decompress the pending compressed targets, before a command runs.
-
-        Raises:
-            subprocess.CalledProcessError: if a file cannot be decompressed.
-        """
-        pending, self._compressed_pending = self._compressed_pending, []
-        for path in pending:
-            if os.path.exists(path) or not os.path.isfile(path + ".gz"):
-                continue
-            self.info("Restoring compressed file: `{}.gz`".format(path))
-            subprocess.run(self._ziptool() + ["-d", path + ".gz"], check=True)
-
     def _compress(self) -> None:
-        """Compress the files on the compress list and save the manifest.
+        """Compress the files on the compress list and save the record.
 
         It runs when the pipeline completes, after cleanup, so a file that is
         also on the clean list is already gone. A file that cannot be
         compressed gives a warning and does not fail the pipeline.
         """
-        previous = self._read_compressed_manifest()
+        previous = self._read_compressed_record()
         # A broad pattern must not compress pypiper's own files.
         own_files = {
             os.path.abspath(f)
@@ -2767,13 +2759,21 @@ class PipelineManager(object):
         if compressed:
             self.info("Compressed {} file(s)".format(len(compressed)))
 
-        # Keep what earlier runs compressed and this run never restored.
-        keep = compressed | set(self._compressed_pending) | previous
-        keep = sorted(p for p in keep if os.path.isfile(p + ".gz") and not os.path.exists(p))
-        if keep:
+        # Keep the rows of files that are still compressed from earlier runs.
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        record = {p: date for p, date in previous.items() if p not in compressed}
+        record.update({p: now for p in compressed})
+        record = {
+            p: date
+            for p, date in record.items()
+            if os.path.isfile(p + ".gz") and not os.path.exists(p)
+        }
+        if record:
             with open(self.compressed_file, "w") as f:
-                for path in keep:
-                    f.write(os.path.relpath(path, self.outfolder) + "\n")
+                f.write("target\tcompressed_file\tdate\n")
+                for path in sorted(record):
+                    rel = os.path.relpath(path, self.outfolder)
+                    f.write("{}\t{}.gz\t{}\n".format(rel, rel, record[path]))
         elif os.path.exists(self.compressed_file):
             os.remove(self.compressed_file)
 

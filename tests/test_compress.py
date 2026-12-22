@@ -35,7 +35,7 @@ def _pipeline(out, later_step=False, clean=False, compress=True, **kwargs):
 
 
 def test_completed_run_compresses_and_rerun_skips(tmp_path):
-    """The file is compressed at the end; a rerun does not repeat or restore it."""
+    """The file is compressed at the end; a rerun does not repeat its command."""
     out = str(tmp_path)
     pm, big, _ = _pipeline(out)
     pm.stop_pipeline()
@@ -44,7 +44,11 @@ def test_completed_run_compresses_and_rerun_skips(tmp_path):
     with gzip.open(big + ".gz", "rt") as f:
         assert f.read() == "data\n"
 
+    # On the rerun the target is restored at its step, so pipeline code that
+    # reads the file directly finds it. It is compressed again at the end.
     pm, big, _ = _pipeline(out)
+    with open(big) as f:
+        assert f.read() == "data\n"
     pm.stop_pipeline()
 
     assert _lines(os.path.join(out, "made.count")) == 1
