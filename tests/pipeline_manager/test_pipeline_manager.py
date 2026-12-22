@@ -420,7 +420,7 @@ class TestDynamicRecovery:
     def test_recover_from_existing_lock(self, single_pipeline_manager):
         """Test recovery when lock file already exists (overwrite locks mode)."""
         pp = single_pipeline_manager
-        # Enable recover mode to overwrite existing locks
+        # Clear existing locks, as resume does
         pp.overwrite_locks = True
         sleep_lock = _pipeline_filepath(pp, filename="lock.sleep")
         pp._create_file(sleep_lock)
@@ -429,11 +429,11 @@ class TestDynamicRecovery:
         pp.run(cmd, lock_name="sleep")
 
 
-class TestNewStart:
-    """Tests for new_start functionality."""
+class TestForce:
+    """Tests for force functionality."""
 
-    def test_new_start_reruns_commands(self, single_pipeline_manager):
-        """Test that new_start causes commands to rerun."""
+    def test_force_reruns_commands(self, single_pipeline_manager):
+        """Test that force causes commands to rerun."""
         pp = single_pipeline_manager
         target = _pipeline_filepath(pp, filename="tgt")
         if os.path.isfile(target):
@@ -445,8 +445,8 @@ class TestNewStart:
             lines = f.readlines()
         _assert_lines(["first"], lines)
 
-        pp.new_start = True
-        # Should run because new_start is True
+        pp.force = True
+        # Should run because force is True
         pp.run("echo third > " + target, target, shell=True)
         with open(target) as f:
             lines = f.readlines()
@@ -462,7 +462,7 @@ class TestDualTarget:
         tgt1 = _pipeline_filepath(pp, filename="tgt1.txt")
         tgt6 = _pipeline_filepath(pp, filename="tgt6.txt")
 
-        pp.new_start = False
+        pp.force = False
         pp.run("touch " + tgt6, tgt6)
         assert os.path.isfile(tgt6)
 
@@ -477,7 +477,7 @@ class TestDualTarget:
         tgt5 = _pipeline_filepath(pp, filename="tgt5.txt")
         tgt6 = _pipeline_filepath(pp, filename="tgt6.txt")
 
-        pp.new_start = False
+        pp.force = False
         pp.run("touch " + tgt6, tgt6)
 
         # if two targets, only one exists, should run
@@ -492,7 +492,7 @@ class TestDualTarget:
         tgt5 = _pipeline_filepath(pp, filename="tgt5.txt")
         tgt6 = _pipeline_filepath(pp, filename="tgt6.txt")
 
-        pp.new_start = False
+        pp.force = False
         pp.run("touch " + tgt1 + " " + tgt6, lock_name="setup")
 
         # if two targets, both exist, should not run

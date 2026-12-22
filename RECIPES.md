@@ -31,9 +31,10 @@ import pypiper
 pm = pypiper.PipelineManager(name="file_processor", outfolder="output/")
 pm.run("wc -l /etc/passwd > output/line_count.txt", target="output/line_count.txt")
 pm.stop_pipeline()
-# Run again: the command is skipped because output/line_count.txt exists.
-# Run with --recover: ignores stale lock files from a crashed run.
-# Run with --new-start: forces re-run even if target exists.
+# Run again with resume=True (CLI: --resume): the command is skipped because
+# output/line_count.txt exists, and stale lock files from a crashed run are cleared.
+# Run again with force=True (CLI: --force): the command runs again even if the target exists.
+# Run again with neither: pypiper stops and asks you to choose.
 ```
 
 **Alternative: context manager style** (calls `stop_pipeline()` automatically on exit):
@@ -49,7 +50,7 @@ with pypiper.PipelineManager(name="file_processor", outfolder="output/") as pm:
 # stop_pipeline() is called automatically when the `with` block exits.
 ```
 
-**What happens:** The command runs and creates `output/line_count.txt`. On re-run, the command is skipped because the target file already exists. Pass `--new-start` to force re-run.
+**What happens:** The command runs and creates `output/line_count.txt`. A second run must say what to do with the first: with `--resume`, the command is skipped because the target file already exists; with `--force`, it runs again.
 
 ---
 
@@ -199,11 +200,11 @@ pm.run(
 )
 
 pm.stop_pipeline()
-# First run: takes ~3 seconds. Second run: completes instantly.
-# Use --new-start to force re-computation of all steps.
+# First run: takes ~3 seconds. Second run with --resume: completes instantly.
+# Use --force to run all steps again.
 ```
 
-**What happens:** The first run takes about 3 seconds. The second run completes instantly because both target files already exist. Pass `--new-start` to force re-computation.
+**What happens:** The first run takes about 3 seconds. A second run with `--resume` completes instantly because both target files already exist. Pass `--force` to run everything again.
 
 ---
 
@@ -299,11 +300,11 @@ pm.run(
 
 pm.stop_pipeline()
 # The follow function runs only when the command runs (target doesn't exist).
-# On re-run, both the command and follow are skipped.
-# Use --force-follow to run follow functions even when commands are skipped.
+# On a run with --resume, both the command and follow are skipped.
+# Use --always-follow to run follow functions even when commands are skipped.
 ```
 
-**What happens:** The follow function runs after the command completes. On re-run, both the command and follow function are skipped because the target exists. Pass `--force-follow` to run follow functions even when commands are skipped.
+**What happens:** The follow function runs after the command completes. On a run with `--resume`, both the command and follow function are skipped because the target exists. Pass `--always-follow` to run follow functions even when commands are skipped.
 
 ---
 
@@ -398,8 +399,8 @@ pm.stop_pipeline()
 
 | CLI Flag | Purpose |
 |----------|---------|
-| `--recover` | Ignore stale lock files from crashed runs |
-| `--new-start` | Force re-run even if target files exist |
-| `--start-point NAME` | Restart from a named checkpoint |
+| `--resume` | Continue a previous run: reuse finished targets, clear stale lock files |
+| `--force` | Start over: run every command again and overwrite results |
+| `--start-point NAME` | Restart from a named checkpoint (implies `--resume`) |
 | `--dirty` | Keep intermediate files (skip cleanup) |
-| `--force-follow` | Run follow functions even when commands are skipped |
+| `--always-follow` | Run follow functions even when commands are skipped |

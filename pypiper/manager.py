@@ -42,7 +42,7 @@ from .echo_dict import EchoDict
 
 __version__ = version("piper")
 __pipestat_version__ = version("pipestat")
-from .exceptions import PipelineHalt, SubprocessError
+from .exceptions import PipelineHalt, PreviousRunError, SubprocessError
 from .flags import *
 from .utils import (
     CHECKPOINT_SPECIFICATIONS,
@@ -50,6 +50,7 @@ from .utils import (
     _checkpoint_filepath,
     _clear_flags,
     _default_pipeline_config,
+    _find_previous_run,
     _flag_name,
     _get_proc_name,
     _is_multi_target,
@@ -122,12 +123,15 @@ class PipelineManager(object):
         outfolder: Directory for pipeline results.
         version: Pipeline version string.
         args: Parsed argparse.Namespace; pypiper records these and extracts
-            relevant options (recover, new_start, etc.).
+            relevant options (resume, force, etc.).
         multi: Allow multiple pipelines to share a pipestat results file.
         dirty: Never auto-delete intermediate files.
-        recover: Overwrite lock files to restart a failed pipeline.
-        new_start: Rerun every command even if output exists.
-        force_follow: Always run follow functions even if command was skipped.
+        resume: Continue a previous run of this pipeline in the same output
+            folder: reuse finished targets and clear the locks a failed run
+            left behind. Cannot be combined with force.
+        force: Start over: rerun every command and overwrite existing results.
+            Cannot be combined with resume.
+        always_follow: Always run follow functions even if command was skipped.
         cores: Number of processors. Default: 1.
         mem: Memory limit with unit suffix [K|M|G|T]. Default: "1000M".
         config_file: Path to pipeline YAML configuration file.
@@ -158,9 +162,9 @@ class PipelineManager(object):
         args: Any = None,
         multi: bool = False,
         dirty: bool = False,
-        recover: bool = False,
-        new_start: bool = False,
-        force_follow: bool = False,
+        resume: bool = False,
+        force: bool = False,
+        always_follow: bool = False,
         cores: int = 1,
         mem: str = "1000M",
         config_file: str | None = None,
@@ -187,9 +191,9 @@ class PipelineManager(object):
         # Establish default params
         params = {
             "dirty": dirty,
-            "recover": recover,
-            "new_start": new_start,
-            "force_follow": force_follow,
+            "resume": resume,
+            "force": force,
+            "always_follow": always_follow,
             "config_file": config_file,
             "output_parent": output_parent,
             "cores": cores,
@@ -234,9 +238,18 @@ class PipelineManager(object):
         # Pipeline-level variables to track global state and pipeline stats
         # Pipeline settings
         self.name = name
-        self.overwrite_locks = params["recover"]
-        self.new_start = params["new_start"]
-        self.force_follow = params["force_follow"]
+        self.resume = bool(params["resume"])
+        self.force = bool(params["force"])
+        self.always_follow = bool(params["always_follow"])
+        if self.resume and self.force:
+            raise ValueError(
+                "Cannot use both resume and force. resume (CLI: --resume) continues the "
+                "previous run and reuses its finished results; force (CLI: --force) starts "
+                "over and overwrites them. Use only one."
+            )
+        # A run that names a starting stage continues earlier work by nature.
+        if self.start_point and not self.force:
+            self.resume = True
         self.dirty = params["dirty"]
         self.cores = params["cores"]
         self.output_parent = params["output_parent"]
@@ -246,6 +259,32 @@ class PipelineManager(object):
         # Establish the output folder since it's required for the log file.
         self.outfolder = os.path.join(outfolder, "")  # trailing slash
         self.pipeline_log_file = _pipeline_filepath(self, suffix=LOGFILE_SUFFIX)
+        self.pipeline_profile_file = _pipeline_filepath(self, suffix="_profile.tsv")
+
+        # Running again in a folder that holds this pipeline's previous run needs
+        # an explicit choice. Check before anything is written. A dry run
+        # (testmode) changes nothing, so it is always allowed.
+        self._dynamic_recover_marker = _pipeline_filepath(self, filename="recover." + self.name)
+        dynamic_recover = os.path.isfile(self._dynamic_recover_marker)
+        if not (self.resume or self.force or self.testmode or dynamic_recover):
+            psm_overrides = pipestat_kwargs or {}
+            results_file = (
+                psm_overrides.get("results_file_path")
+                or pipestat_results_file
+                or args_dict.get("pipestat_results_file")
+            )
+            found = _find_previous_run(
+                flag_dir=psm_overrides.get("flag_file_dir")
+                or (os.path.dirname(os.path.abspath(results_file)) if results_file else None)
+                or self.outfolder,
+                flag_pipeline_name=psm_overrides.get("pipeline_name") or self.name,
+                record_identifier=psm_overrides.get("record_identifier")
+                or pipestat_record_identifier
+                or DEFAULT_SAMPLE_NAME,
+                profile_file=self.pipeline_profile_file,
+            )
+            if found:
+                raise PreviousRunError(self.name, self.outfolder, found)
 
         # Set up logger
         logger_kwargs = logger_kwargs or {}
@@ -279,6 +318,9 @@ class PipelineManager(object):
         import logging
 
         os.makedirs(self.outfolder, exist_ok=True)
+        if dynamic_recover and not self.testmode:
+            # The marker is now spent; a later bare run must choose again.
+            os.remove(self._dynamic_recover_marker)
         self._file_handler = logging.FileHandler(self.pipeline_log_file)
         self._file_handler.setLevel(logging.DEBUG)
         self._logger.addHandler(self._file_handler)
@@ -328,7 +370,6 @@ class PipelineManager(object):
 
         # File paths:
         self.make_sure_path_exists(self.outfolder)
-        self.pipeline_profile_file = _pipeline_filepath(self, suffix="_profile.tsv")
 
         # Stats and figures are general and so lack the pipeline name.
         self.pipeline_stats_file = _pipeline_filepath(self, filename="stats.yaml")
@@ -361,7 +402,7 @@ class PipelineManager(object):
         self.pipestat_result_formatter = pipestat_result_formatter or result_formatter_markdown
 
         # Checkpoint-related parameters
-        self.overwrite_checkpoints = overwrite_checkpoints or self.new_start
+        self.overwrite_checkpoints = overwrite_checkpoints or self.force
         self.halt_on_next = False
         self.prev_checkpoint = None
         self.curr_checkpoint = None
@@ -460,7 +501,19 @@ class PipelineManager(object):
         if pipestat_result_formatter:
             self._pipestat_manager.result_formatter = pipestat_result_formatter
 
+        # Old locks are cleared when the user chose resume or force.
+        previous_status = self.pipestat.get_status(self._pipestat_manager.record_identifier)
+        self.overwrite_locks = self.resume or self.force
+
         self.start_pipeline(args, multi)
+
+        if dynamic_recover:
+            self.info("Found dynamic recovery marker; continuing the interrupted run.")
+        if self.overwrite_locks and previous_status == RUN_FLAG:
+            self.warning(
+                "The previous run's status is 'running'. Its lock files will be cleared. "
+                "If that run is still alive, stop it, or the two runs will write the same files."
+            )
 
         # Handle config file if it exists
 
@@ -862,7 +915,7 @@ class PipelineManager(object):
         during execution to prevent parallel conflicts.
 
         Follow functions run only when the command actually executes (target
-        didn't exist), unless force_follow=True was set on the manager.
+        didn't exist), unless always_follow=True was set on the manager.
 
         Args:
             cmd: Shell command string, or list of commands to run in sequence.
@@ -880,7 +933,7 @@ class PipelineManager(object):
             clean: If True, adds target to auto-cleanup list (deleted on
                 pipeline success, kept with --dirty).
             follow: Callable to run after command execution. Skipped if the
-                command was skipped (target existed), unless force_follow=True.
+                command was skipped (target existed), unless always_follow=True.
             default_return_code: Return code when command is skipped (target
                 existed). Default: 0.
 
@@ -929,7 +982,7 @@ class PipelineManager(object):
                 self.info(
                     "Checkpoint file exists for '{stage}' at '{path}'. "
                     "Skipping command: `{cmd}`. "
-                    "To re-run this stage, delete the checkpoint file or use new_start=True (CLI: -N).".format(
+                    "To re-run this stage, delete the checkpoint file or start over with force=True (CLI: --force).".format(
                         stage=self.curr_checkpoint, path=check_fpath, cmd=cmd
                     )
                 )
@@ -995,7 +1048,7 @@ class PipelineManager(object):
         # The while=True loop here is unlikely to be triggered, and is just a
         # wrapper to prevent race conditions; the lock_file must be created by
         # the current loop. If not, we loop again and then re-do the tests.
-        # The recover and newstart options inform the pipeline to run a command
+        # The resume and force options inform the pipeline to run a command
         # in a scenario where it normally would not. We use these "local" flags
         # to allow us to report on the state of the pipeline in the first round
         # as normal, but then proceed on the next iteration through the outer
@@ -1003,7 +1056,7 @@ class PipelineManager(object):
         # is found that needs to be recovered or overwritten. It instructs us to
         # ignore lock files on the next iteration.
         local_recover = False
-        local_newstart = False
+        local_force = False
         proceed_through_locks = False
 
         while True:
@@ -1014,23 +1067,25 @@ class PipelineManager(object):
                 target is not None
                 and all([self._target_satisfied(t) for t in target])
                 and not any([os.path.isfile(lf) for lf in lock_files])
-                and not local_newstart
+                and not local_force
             ):
                 for tgt in target:
                     if os.path.exists(tgt):
                         self.info(
                             "Target exists: `{tgt}`. Skipping this step. "
-                            "To force re-computation, use new_start=True (CLI: -N).".format(tgt=tgt)
+                            "To run it again, start over with force=True (CLI: --force).".format(
+                                tgt=tgt
+                            )
                         )
-                if self.new_start:
-                    self.info("New start mode; run anyway.  ")
-                    # Set the local_newstart flag so the command will run anyway.
+                if self.force:
+                    self.info("Force mode; run anyway.  ")
+                    # Set the local_force flag so the command will run anyway.
                     # Doing this in here instead of outside the loop allows us
                     # to still report the target existence.
-                    local_newstart = True
+                    local_force = True
                     continue
                 # Normally we don't run the follow, but if you want to force. . .
-                if self.force_follow:
+                if self.always_follow:
                     call_follow()
                 # Increment process count
                 increment_info_pattern = (
@@ -1056,8 +1111,8 @@ class PipelineManager(object):
                             "Found lock file: {lock}. "
                             "This means another pipeline may be running on this target, "
                             "or a previous run crashed without cleaning up. "
-                            "To override the lock and re-run the command (overwriting any partial output), "
-                            "restart with recover=True (CLI: -R).".format(lock=lock_file)
+                            "To clear the lock and re-run the command (overwriting any partial output), "
+                            "restart with resume=True (CLI: --resume).".format(lock=lock_file)
                         )
                         if self.overwrite_locks:
                             self.info("Overwriting target...")
@@ -1518,7 +1573,8 @@ class PipelineManager(object):
                     "Lock file: {lock}. Another pipeline process may be running this step, "
                     "or a previous run crashed and left a stale lock. Options:\n"
                     "  1. Wait (current behavior) -- the lock may be released by another process.\n"
-                    "  2. Restart with recover=True (CLI: -R) to override locks, discard partial output, and re-run.\n"
+                    "  2. Restart with resume=True (CLI: --resume) to clear locks, discard partial "
+                    "output, and re-run.\n"
                     "  3. Manually delete the lock file if you are certain no other process is running:\n"
                     "     rm {lock}".format(lock=lock_file)
                 )
@@ -2213,6 +2269,10 @@ class PipelineManager(object):
             if len(self.locks) < 1:
                 # If there is no process locked, then recovery will be automatic.
                 self.info("No locked process. Dynamic recovery will be automatic.")
+            # Mark the whole run as interrupted, so the next run of this
+            # pipeline continues without needing resume.
+            if not self.testmode:
+                self._create_file(self._dynamic_recover_marker)
             # make a copy of self.locks to iterate over since we'll be clearing them as we go
             # set a recovery flag for each lock.
             for lock_file in self.locks[:]:

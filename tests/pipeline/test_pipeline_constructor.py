@@ -21,7 +21,8 @@ def test_pipeline_requires_stages_definition(tmpdir):
     with pytest.raises(TypeError):
         NoStagesPipeline(name=name, outfolder=tmpdir.strpath)
     # Specificity: test no exception for good case.
-    _MinimalPipeline(name=name, outfolder=tmpdir.strpath)
+    # The failed attempt above left a previous run in the folder.
+    _MinimalPipeline(name=name, outfolder=tmpdir.strpath, resume=True)
 
 
 class JustManagerArgument:

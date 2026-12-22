@@ -3,8 +3,13 @@
 ## [0.16.0] -- unreleased
 ### Added
 - Strict declared config. A pipeline lists the config keys it expects on `Section` classes and loads them with `pm.load_config()`. A key in the config file that the pipeline does not declare is an error. A required key must be set, by the file or by the pipeline, before the first command runs; the manager checks this by itself. `ToolParams` covers a tool's `{params: "..."}` block, and `ConfigError` is raised on a mismatch. `pm.config` still works as before for pipelines that do not use this.
+- `PreviousRunError`, raised when a pipeline finds its own previous run and was given neither `--resume` nor `--force` (see Changed).
+- A docs page, "Running a pipeline again".
 
 ### Changed
+- Running a pipeline again now needs an explicit choice ([#227](https://github.com/databio/pypiper/issues/227)). When a pipeline finds its own previous run in the output folder, it stops before it writes anything and asks for one of two new options. `--resume` (`resume=True`) continues the previous run: it reuses finished results and clears the locks a failed run left behind. `--force` (`force=True`) starts over and overwrites existing results. Before, a plain run reused old results without a word. A first run in a folder needs neither option, and files from other pipelines in the same folder do not count. A run interrupted by SIGINT or SIGTERM still continues by itself when it is started again, and `--start-point` implies `--resume`. Test mode (`-T`) skips the check. See "Running a pipeline again" in the docs.
+- `--force` also clears old lock files. Before, `--new-start` waited on a lock left by a failed run.
+- `--force-follow` (`force_follow`) is now `--always-follow` (`always_follow`), so it no longer reads as a variant of `--force`. It keeps the short option `-F`.
 - `NGSTk.count_reads_in_peaks()` replaces three methods that did the same job under misleading names: `calc_frip()`, `simple_frip()` and `calculate_frip()`. It builds a command that prints the number of reads that overlap a peak file, and its `tool` argument picks `samtools` (the default) or `sambamba`. To update a pipeline, replace `ngstk.simple_frip` with `ngstk.count_reads_in_peaks`. For `calculate_frip(bam, bed, output)`, use `count_reads_in_peaks(bam, bed, tool="sambamba") + " > " + output`.
 
 - The `NGSTk` counting functions now all return an integer: `count_lines()`, `count_lines_zip()`, `count_reads()`, `count_mapped_reads()`, `count_flag_reads()`, `count_uniquelymapping_reads()` and `count_concordant()`. Before, most returned the count as text, and `count_reads()` returned a float for FASTQ files. Code that wrapped the result in `int()` keeps working.
@@ -14,6 +19,9 @@
 - `NGSTk.plot_atacseq_insert_sizes()` works with current matplotlib and SciPy; it used functions both have removed. The areas it writes for the 2nd, 3rd and 4th nucleosome now use each peak's own weight, not the weight of the 1st.
 
 ### Removed
+- `--recover` / `-R` and the `recover` argument of `PipelineManager`. Use `--resume` / `resume`.
+- `--new-start` / `-N` and the `new_start` argument and attribute of `PipelineManager`. Use `--force` / `force`.
+- `--force-follow` and the `force_follow` argument and attribute of `PipelineManager`. Use `--always-follow` / `always_follow`.
 - `NGSTk.calc_frip()`, `simple_frip()` and `calculate_frip()`; see `count_reads_in_peaks()` above.
 - `NGSTk.bam2fastq()`. It built the same Picard command as `bam_to_fastq()`, which stays.
 - Docker support, deprecated in 0.15.3: `PipelineManager.get_container()`, `remove_container()`, and the `container` argument of `run()` and `callprint()`. It worked only with Docker on Linux, and it hid the real tool from pypiper's memory and process tracking. To run tools in containers, use [bulker](https://bulker.io) or run the whole pipeline inside a container. If you passed `default_return_code` to `run()` by position, pass it by name now.

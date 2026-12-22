@@ -46,7 +46,7 @@ def test_completed_run_compresses_and_rerun_skips(tmp_path):
 
     # On the rerun the target is restored at its step, so pipeline code that
     # reads the file directly finds it. It is compressed again at the end.
-    pm, big, _ = _pipeline(out)
+    pm, big, _ = _pipeline(out, resume=True)
     with open(big) as f:
         assert f.read() == "data\n"
     pm.stop_pipeline()
@@ -62,7 +62,7 @@ def test_rerun_restores_file_for_a_later_step(tmp_path):
     pm, big, later = _pipeline(out)
     pm.stop_pipeline()
 
-    pm, big, later = _pipeline(out, later_step=True)
+    pm, big, later = _pipeline(out, later_step=True, resume=True)
     pm.stop_pipeline()
 
     assert _lines(os.path.join(out, "made.count")) == 1
@@ -73,7 +73,7 @@ def test_rerun_restores_file_for_a_later_step(tmp_path):
     assert os.path.isfile(big + ".gz")
 
     # A third run has nothing to do and still sees the first target as done.
-    pm, big, later = _pipeline(out, later_step=True)
+    pm, big, later = _pipeline(out, later_step=True, resume=True)
     pm.stop_pipeline()
 
     assert _lines(os.path.join(out, "made.count")) == 1

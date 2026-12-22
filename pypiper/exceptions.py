@@ -5,6 +5,7 @@ from typing import Any
 __all__ = [
     "PipelineError",
     "PipelineHalt",
+    "PreviousRunError",
     "IllegalPipelineDefinitionError",
     "IllegalPipelineExecutionError",
     "MissingCheckpointError",
@@ -41,6 +42,25 @@ class IllegalPipelineExecutionError(PipelineError):
     pass
 
 
+class PreviousRunError(PipelineError):
+    """A previous run of this pipeline exists and no choice was made about it."""
+
+    def __init__(self, pipeline_name: str, outfolder: str, found: list[str]) -> None:
+        msg = (
+            "Found a previous run of pipeline '{name}' in '{outfolder}':\n"
+            "{found}\n"
+            "Nothing was changed. Choose how to run again:\n"
+            "  resume=True (CLI: --resume): continue the previous run, reuse finished "
+            "results and clear old locks.\n"
+            "  force=True (CLI: --force): start over and overwrite existing results.".format(
+                name=pipeline_name,
+                outfolder=outfolder,
+                found="\n".join("  " + f for f in found),
+            )
+        )
+        super().__init__(msg)
+
+
 class MissingCheckpointError(Exception):
     """Represent case of expected but absent checkpoint file."""
 
@@ -50,7 +70,7 @@ class MissingCheckpointError(Exception):
             "This checkpoint file is created when the '{checkpoint}' stage completes successfully. "
             "The stage may not have been run yet, or its output was deleted. "
             "To re-run from this stage, use start_point='{checkpoint}' or re-run the full pipeline "
-            "with new_start=True (CLI: -N).".format(checkpoint=checkpoint, filepath=filepath)
+            "with force=True (CLI: --force).".format(checkpoint=checkpoint, filepath=filepath)
         )
         super(MissingCheckpointError, self).__init__(msg)
 
