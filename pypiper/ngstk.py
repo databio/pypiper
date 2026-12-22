@@ -148,7 +148,7 @@ class NGSTk:
                 raise
 
     def make_sure_path_exists(self, path: str) -> None:
-        """Alias for make_dir"""
+        """Alias for make_dir."""
         self.make_dir(path)
 
     # Borrowed from looper
@@ -544,7 +544,11 @@ class NGSTk:
         # This is AFTER merge, so if there are multiple files it means the
         # files were split into read1/read2; therefore I must divide by number
         # of files for final reads.
-        def temp_func(input_files=input_files, output_files=output_files, paired_end=paired_end):
+        def temp_func(
+            input_files: str | list[str] = input_files,
+            output_files: str | list[str] = output_files,
+            paired_end: bool = paired_end,
+        ) -> int:
             if not isinstance(input_files, list):
                 input_files = [input_files]
             if not isinstance(output_files, list):
@@ -601,7 +605,7 @@ class NGSTk:
             Callable for use as pm.run() follow function.
         """
 
-        def temp_func():
+        def temp_func() -> None:
             print("Evaluating read trimming")
 
             if paired_end and not trimmed_fastq_R2:
@@ -1248,17 +1252,16 @@ class NGSTk:
         return cmd
 
     def run_spp(self, input_bam: str, output: str, plot: str, cpus: int) -> str:
-        """
-        Run the SPP read peak analysis tool.
+        """Run the SPP read peak analysis tool.
 
         Args:
-            input_bam (str): Path to reads file
-            output (str): Path to output file
-            plot (str): Path to plot file
-            cpus (int): Number of processors to use
+            input_bam: Path to reads file.
+            output: Path to output file.
+            plot: Path to plot file.
+            cpus: Number of processors to use.
 
         Returns:
-            str: Command with which to run SPP
+            Command with which to run SPP.
         """
         base = "{} {} -rf -savp".format(self.tools.Rscript, self.tools.spp)
         cmd = base + " -savp={} -s=0:5:500 -c={} -out={} -p={}".format(
@@ -1288,8 +1291,7 @@ class NGSTk:
         max_insert: int = 1500,
         smallest_insert: int = 30,
     ) -> None:
-        """
-        Heavy inspiration from here:
+        """Heavy inspiration from here:
         https://github.com/dbrg77/ATAC/blob/master/ATAC_seq_read_length_curve_fitting.ipynb
         """
         try:
@@ -1313,7 +1315,7 @@ class NGSTk:
         except Exception:
             pass
 
-        def get_fragment_sizes(bam, max_insert=1500):
+        def get_fragment_sizes(bam: str, max_insert: int = 1500) -> Any:
             frag_sizes = list()
 
             bam = pysam.Samfile(bam, "rb")
@@ -1325,9 +1327,8 @@ class NGSTk:
 
             return np.array(frag_sizes)
 
-        def mixture_function(x, *p):
-            """
-            Mixture function to model four gaussian (nucleosomal)
+        def mixture_function(x: Any, *p: float) -> Any:
+            """Mixture function to model four gaussian (nucleosomal)
             and one exponential (nucleosome-free) distributions.
             """
             m1, s1, w1, m2, s2, w2, m3, s3, w3, m4, s4, w4, q, r = p
@@ -1342,10 +1343,8 @@ class NGSTk:
                 + nfr
             )
 
-        def expo(x, q, r):
-            """
-            Exponential function.
-            """
+        def expo(x: Any, q: float, r: float) -> Any:
+            """Exponential function."""
             return q * np.exp(-r * x)
 
         # get fragment sizes
@@ -1461,20 +1460,19 @@ class NGSTk:
         normalize: bool = False,
         norm_factor: int = 1000,
     ) -> list[str]:
-        """
-        Convert a BAM file to a bigWig file.
+        """Convert a BAM file to a bigWig file.
 
         Args:
-            input_bam (str): path to BAM file to convert
-            output_bigwig (str): path to which to write file in bigwig format
-            genome_sizes (str): path to file with chromosome size information
-            genome (str): name of genomic assembly
-            tagmented (bool): flag related to read-generating protocol
-            normalize (bool): whether to normalize coverage
-            norm_factor (int): number of bases to use for normalization
+            input_bam: Path to BAM file to convert.
+            output_bigwig: Path to which to write file in bigwig format.
+            genome_sizes: Path to file with chromosome size information.
+            genome: Name of genomic assembly.
+            tagmented: Flag related to read-generating protocol.
+            normalize: Whether to normalize coverage.
+            norm_factor: Number of bases to use for normalization.
 
         Returns:
-            list[str]: sequence of commands to execute
+            Sequence of commands to execute.
         """
         # TODO:
         # addjust fragment length dependent on read size and real fragment size
@@ -1637,27 +1635,26 @@ class NGSTk:
         qvalue: float | None = None,
         include_significance: bool | None = None,
     ) -> str:
-        """
-        Use MACS2 to call peaks.
+        """Use MACS2 to call peaks.
 
         Args:
-            treatment_bams (str | Iterable[str]): Paths to files with data to
+            treatment_bams: Paths to files with data to
                 regard as treatment.
-            output_dir (str): Path to output folder.
-            sample_name (str): Name for the sample involved.
+            output_dir: Path to output folder.
+            sample_name: Name for the sample involved.
             genome: Effective genome size for MACS2's
                 -g option: a number of bases, or one of the assembly names
                 pypiper knows (hg38, hg19, mm10, mm9, dr7), or a MACS2
                 shortcut (hs, mm, ce, dm).
-            control_bams (str | Iterable[str]): Paths to files with data to
-                regard as control
-            broad (bool): Whether to do broad peak calling.
-            paired (bool): Whether reads are paired-end
-            pvalue (float | NoneType): Statistical significance measure to
-                pass as --pvalue to peak calling with MACS
-            qvalue (float | NoneType): Statistical significance measure to
-                pass as --qvalue to peak calling with MACS
-            include_significance (bool | NoneType): Whether to pass a
+            control_bams: Paths to files with data to
+                regard as control.
+            broad: Whether to do broad peak calling.
+            paired: Whether reads are paired-end.
+            pvalue: Statistical significance measure to
+                pass as --pvalue to peak calling with MACS.
+            qvalue: Statistical significance measure to
+                pass as --qvalue to peak calling with MACS.
+            include_significance: Whether to pass a
                 statistical significance argument to peak calling with MACS; if
                 omitted, this will be True if the peak calling is broad or if
                 either p-value or q-value is specified; default significance
@@ -1665,7 +1662,7 @@ class NGSTk:
                 specified but no value is provided for p-value or q-value.
 
         Returns:
-            str: Command to run.
+            Command to run.
         """
         # Whether to specify to MACS2 a value for statistical significance
         # can be either directly indicated, but if not, it's determined by
@@ -1773,21 +1770,20 @@ class NGSTk:
         cpus: int,
         qvalue: float | None = None,
     ) -> str:
-        """
-        Build command for R script to call peaks with SPP.
+        """Build command for R script to call peaks with SPP.
 
         Args:
-            treatment_bam (str): Path to file with data for treatment sample.
-            control_bam (str): Path to file with data for control sample.
-            treatment_name (str): Name for the treatment sample.
-            control_name (str): Name for the control sample.
-            output_dir (str): Path to folder for output.
-            broad (str | bool): Whether to specify broad peak calling mode.
-            cpus (int): Number of cores the script may use.
-            qvalue (float): FDR, as decimal value
+            treatment_bam: Path to file with data for treatment sample.
+            control_bam: Path to file with data for control sample.
+            treatment_name: Name for the treatment sample.
+            control_name: Name for the control sample.
+            output_dir: Path to folder for output.
+            broad: Whether to specify broad peak calling mode.
+            cpus: Number of cores the script may use.
+            qvalue: FDR, as decimal value.
 
         Returns:
-            str: Command to run.
+            Command to run.
         """
         broad = "TRUE" if broad else "FALSE"
         cmd = self.tools.Rscript + " `which spp_peak_calling.R` {0} {1} {2} {3} {4} {5} {6}".format(
@@ -1857,15 +1853,14 @@ class NGSTk:
         return cmd
 
     def get_read_type(self, bam_file: str, n: int = 10) -> tuple[str, int]:
-        """
-        Gets the read type (single, paired) and length of bam file.
+        """Gets the read type (single, paired) and length of bam file.
 
         Args:
-            bam_file (str): Bam file to determine read attributes.
-            n (int): Number of lines to read from bam file.
+            bam_file: Bam file to determine read attributes.
+            n: Number of lines to read from bam file.
 
         Returns:
-            str, int: tuple of read type and read length
+            Tuple of read type and read length.
         """
 
         from collections.abc import Counter
@@ -1894,11 +1889,10 @@ class NGSTk:
             return "SE", read_length
 
     def parse_bowtie_stats(self, stats_file: str) -> dict:
-        """
-        Parses Bowtie2 stats file, returns dict with values.
+        """Parses Bowtie2 stats file, returns dict with values.
 
         Args:
-            stats_file (str): Bowtie2 output file with alignment statistics.
+            stats_file: Bowtie2 output file with alignment statistics.
         """
         stats = {
             "readCount": None,
@@ -1940,11 +1934,10 @@ class NGSTk:
         return stats
 
     def parse_duplicate_stats(self, stats_file: str) -> dict:
-        """
-        Parses sambamba markdup output, returns dict with values.
+        """Parses sambamba markdup output, returns dict with values.
 
         Args:
-            stats_file (str): sambamba output file with duplicate statistics.
+            stats_file: sambamba output file with duplicate statistics.
         """
         series = {}
         try:
@@ -1968,11 +1961,10 @@ class NGSTk:
         return series
 
     def parse_qc(self, qc_file: str) -> dict:
-        """
-        Parse phantompeakqualtools (spp) QC table and return quality metrics.
+        """Parse phantompeakqualtools (spp) QC table and return quality metrics.
 
         Args:
-            qc_file (str): Path to phantompeakqualtools output file, which
+            qc_file: Path to phantompeakqualtools output file, which
                 contains sample quality measurements.
         """
         series = {}
@@ -1987,11 +1979,10 @@ class NGSTk:
         return series
 
     def get_peak_number(self, sample: Any) -> Any:
-        """
-        Counts number of peaks from a sample's peak file.
+        """Counts number of peaks from a sample's peak file.
 
         Args:
-            sample (pipelines.Sample): Sample object with "peaks" attribute.
+            sample: Sample object with "peaks" attribute.
         """
         proc = subprocess.Popen(["wc", "-l", sample.peaks], stdout=subprocess.PIPE)
         out, err = proc.communicate()
@@ -1999,11 +1990,10 @@ class NGSTk:
         return sample
 
     def get_frip(self, sample: Any) -> dict:
-        """
-        Calculates the fraction of reads in peaks for a given sample.
+        """Calculates the fraction of reads in peaks for a given sample.
 
         Args:
-            sample (pipelines.Sample): Sample object with "peaks" attribute.
+            sample: Sample object with "peaks" attribute.
         """
         with open(sample.frip, "r") as handle:
             content = handle.readlines()

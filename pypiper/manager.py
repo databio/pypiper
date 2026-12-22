@@ -1,7 +1,6 @@
 #!/usr/env python
 
-"""
-Pypiper is a Python module for building restartable, robust shell pipelines.
+"""Pypiper is a Python module for building restartable, robust shell pipelines.
 
 The core component is the PipelineManager class, which wraps shell command
 execution with automatic checkpointing, file integrity protection, elapsed time
@@ -28,7 +27,8 @@ import warnings
 from collections.abc import Callable, Iterable
 from hashlib import md5
 from importlib.metadata import version
-from typing import IO, Any
+from types import TracebackType
+from typing import IO, Any, Literal, Self
 
 import logmuse
 import psutil
@@ -76,28 +76,28 @@ class _LogTee:
     unaffected.
     """
 
-    def __init__(self, original, log_path):
+    def __init__(self, original: IO[str], log_path: str) -> None:
         self._original = original
         self._log_path = log_path
 
-    def write(self, data):
+    def write(self, data: str) -> int:
         result = self._original.write(data)
         if data:  # skip empty writes
             with open(self._log_path, "a") as f:
                 f.write(data)
         return result
 
-    def writelines(self, lines):
+    def writelines(self, lines: Iterable[str]) -> None:
         lines_list = list(lines)
         self._original.writelines(lines_list)
         if lines_list:
             with open(self._log_path, "a") as f:
                 f.writelines(lines_list)
 
-    def flush(self):
+    def flush(self) -> None:
         self._original.flush()
 
-    def __getattr__(self, attr):
+    def __getattr__(self, attr: str) -> Any:
         return getattr(self._original, attr)
 
 
@@ -396,8 +396,8 @@ class PipelineManager(object):
             self.pipestat_results_file = pipestat_results_file
             self.pipeline_stats_file = self.pipestat_results_file
 
-        def _get_arg(args_dict, arg_name):
-            """safely get argument from arg dict -- return None if doesn't exist"""
+        def _get_arg(args_dict: dict[str, Any], arg_name: str) -> Any:
+            """Safely get argument from arg dict -- return None if doesn't exist."""
             return None if arg_name not in args_dict else args_dict[arg_name]
 
         # Resolve the schema path from explicit arg or CLI
@@ -666,7 +666,7 @@ class PipelineManager(object):
         # Print out a header section in the pipeline log:
         # Wrap things in backticks to prevent markdown from interpreting underscores as emphasis.
         # print("----------------------------------------")
-        def logfmt(key, value=None, padding=16):
+        def logfmt(key: str, value: Any = None, padding: int = 16) -> str:
             padded_key = key.rjust(padding)
             formatted_val = f"`{value}`" if value else ""
             return f"* {padded_key}: {formatted_val}"
@@ -754,11 +754,10 @@ class PipelineManager(object):
         )
 
     def _set_status_flag(self, status: str) -> None:
-        """
-        Configure state and files on disk to match current processing status.
+        """Configure state and files on disk to match current processing status.
 
         Args:
-            status (str): Name of new status designation for pipeline.
+            status: Name of new status designation for pipeline.
         """
 
         # Remove previous status flag file.
@@ -783,17 +782,16 @@ class PipelineManager(object):
         self.debug("\nChanged status from {} to {}.".format(prev_status, self.status))
 
     def _flag_file_path(self, status: str | None = None) -> str:
-        """
-        Create path to flag file based on indicated or current status.
+        """Create path to flag file based on indicated or current status.
 
         Internal variables used are the pipeline name and the designated
         pipeline output folder path.
 
         Args:
-            status (str): flag file type to create, default to current status
+            status: Flag file type to create, default to current status.
 
         Returns:
-            str: path to flag file of indicated or current status.
+            Path to flag file of indicated or current status.
         """
 
         flag_file_name = "{}_{}_{}".format(
@@ -887,19 +885,18 @@ class PipelineManager(object):
                 existed). Default: 0.
 
         Returns:
-            Return code (int). For command lists, the maximum return code.
+            Return code. For command lists, the maximum return code.
         """
         self._validate_config()
 
-        def _max_ret_code(codes_list):
-            """
-            Return the maximum of a list of return codes.
+        def _max_ret_code(codes_list: list[int | None]) -> int | None:
+            """Return the maximum of a list of return codes.
 
             Args:
-                code (list[int]): List of return codes to compare.
+                code: List of return codes to compare.
 
             Returns:
-                int: Maximum of list.
+                Maximum of list.
             """
             # filter out codes that are None
             codes_list = [code for code in codes_list if code is not None]
@@ -976,7 +973,7 @@ class PipelineManager(object):
         # Decide how to do follow-up.
         if not follow:
 
-            def call_follow():
+            def call_follow() -> None:
                 return None
         elif not hasattr(follow, "__call__"):
             # Warn about non-callable argument to follow-up function.
@@ -984,12 +981,12 @@ class PipelineManager(object):
                 "Follow-up function is not callable and won't be used: {}".format(type(follow))
             )
 
-            def call_follow():
+            def call_follow() -> None:
                 return None
         else:
             # Wrap the follow-up function so that the log shows what's going on.
             # additionally, the in_follow attribute is set to enable proper command count handling
-            def call_follow():
+            def call_follow() -> None:
                 self.debug("Follow:")
                 self.in_follow = True
                 follow()
@@ -1208,17 +1205,16 @@ class PipelineManager(object):
         stream.close()
 
     def _attend_process(self, proc: Any, sleeptime: float) -> bool:
-        """
-        Waits on a process for a given time to see if it finishes, returns True
+        """Waits on a process for a given time to see if it finishes, returns True
         if it's still running after the given time or False as soon as it
         returns.
 
         Args:
-            proc (psutil.Popen): Process object opened by psutil.Popen()
-            sleeptime (float): Time to wait
+            proc: Process object opened by psutil.Popen().
+            sleeptime: Time to wait.
 
         Returns:
-            bool: True if process is still running; otherwise false
+            True if process is still running; otherwise false.
         """
         # print("attend:{}".format(proc.pid))
         try:
@@ -1263,7 +1259,7 @@ class PipelineManager(object):
         # Split the command to use shell=False;
         # leave it together to use shell=True;
 
-        def get_mem_child_sum(proc):
+        def get_mem_child_sum(proc: psutil.Process) -> float:
             try:
                 # get children processes
                 children = proc.children(recursive=True)
@@ -1278,15 +1274,14 @@ class PipelineManager(object):
                 self.warning("Warning: couldn't add memory use for process: {}".format(proc.pid))
                 return 0
 
-        def make_hash(o):
-            """
-            Convert the object to string and hash it, return None in case of failure
+        def make_hash(o: Any) -> str | None:
+            """Convert the object to string and hash it, return None in case of failure.
 
             Args:
-                o: object of any type, in our case it is a dict
+                o: Object of any type, in our case it is a dict.
 
             Returns:
-                str: hashed string representation of the dict
+                Hashed string representation of the dict.
             """
             try:
                 hsh = md5(str(o).encode("utf-8")).hexdigest()[:10]
@@ -1363,10 +1358,10 @@ class PipelineManager(object):
             self.debug("Not waiting for subprocesses: " + str(ids))
             return 0, -1
 
-        def proc_wrapup(i):
+        def proc_wrapup(i: int) -> str:
             """
             Args:
-                i: internal ID number of the subprocess
+                i: Internal ID number of the subprocess.
             """
             returncode = processes[i].returncode
             current_pid = processes[i].pid
@@ -1471,12 +1466,11 @@ class PipelineManager(object):
     ###################################
 
     def _wait_for_process(self, p: Any, shell: bool = False) -> list[int | float]:
-        """
-        Debug function used in unit tests.
+        """Debug function used in unit tests.
 
         Args:
             p: A subprocess.Popen process.
-            shell (bool): If command requires should be run in its own shell. Optional. Default: False.
+            shell: If command requires should be run in its own shell. Optional. Default: False.
         """
         local_maxmem = -1
         sleeptime = 0.5
@@ -1506,11 +1500,10 @@ class PipelineManager(object):
         return [p.returncode, local_maxmem]
 
     def _wait_for_lock(self, lock_file: str) -> None:
-        """
-        Just sleep until the lock_file does not exist or a lock_file-related dynamic recovery flag is spotted
+        """Just sleep until the lock_file does not exist or a lock_file-related dynamic recovery flag is spotted.
 
         Args:
-            lock_file (str): Lock file to wait upon.
+            lock_file: Lock file to wait upon.
         """
         sleeptime = 0.5
         first_message_flag = False
@@ -1692,9 +1685,7 @@ class PipelineManager(object):
         args_hash: str | None,
         proc_count: int | str,
     ) -> None:
-        """
-        Writes a string to self.pipeline_profile_file.
-        """
+        """Writes a string to self.pipeline_profile_file."""
         rel_lock_name = (
             lock_name if lock_name is None else os.path.relpath(lock_name, self.outfolder)
         )
@@ -1844,9 +1835,7 @@ class PipelineManager(object):
                     self.info(r)
 
     def _safe_write_to_file(self, file: str, message: str) -> None:
-        """
-        Writes a string to a file safely (with file locks).
-        """
+        """Writes a string to a file safely (with file locks)."""
         warnings.warn(
             "This function may be removed in future release. "
             "The recommended way to report pipeline results is using PipelineManager.pipestat.report().",
@@ -1882,13 +1871,12 @@ class PipelineManager(object):
                 break
 
     def _report_command(self, cmd: str, procs: list[int] | None = None) -> None:
-        """
-        Writes a command to both stdout and to the commands log file
+        """Writes a command to both stdout and to the commands log file
         (self.pipeline_commands_file).
 
         Args:
-            cmd (str): command to report
-            procs (str | list[str]): process numbers for processes in the command
+            cmd: Command to report.
+            procs: Process numbers for processes in the command.
         """
         if isinstance(procs, list):
             procs = ",".join(map(str, procs))
@@ -1912,28 +1900,26 @@ class PipelineManager(object):
 
     @staticmethod
     def _create_file(file: str) -> None:
-        """
-        Creates a file, but will not fail if the file already exists.
+        """Creates a file, but will not fail if the file already exists.
         This is vulnerable to race conditions; use this for cases where it
         doesn't matter if this process is the one that created the file.
 
         Args:
-            file (str): File to create.
+            file: File to create.
         """
         with open(file, "w") as fout:
             fout.write("")
 
     @staticmethod
     def _create_file_racefree(file: str) -> None:
-        """
-        Creates a file, but fails if the file already exists.
+        """Creates a file, but fails if the file already exists.
 
         This function will thus only succeed if this process actually creates
         the file; if the file already exists, it will cause an OSError,
         solving race conditions.
 
         Args:
-            file (str): File to create.
+            file: File to create.
         """
         write_lock_flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
         fd = os.open(file, write_lock_flags)
@@ -1949,15 +1935,14 @@ class PipelineManager(object):
         )
 
     def _make_lock_path(self, lock_name_base: str) -> str:
-        """
-        Create path to lock file with given name as base.
+        """Create path to lock file with given name as base.
 
         Args:
-            lock_name_base (str): Lock file name, designed to not be prefixed
+            lock_name_base: Lock file name, designed to not be prefixed
                 with the lock file designation, but that's permitted.
 
         Returns:
-            str: Path to the lock file.
+            Path to the lock file.
         """
 
         # For lock prefix validation, separate file name from other path
@@ -1970,15 +1955,14 @@ class PipelineManager(object):
         return _pipeline_filepath(self, filename=lock_name)
 
     def _recoverfile_from_lockfile(self, lockfile: str) -> str:
-        """
-        Create path to recovery file with given name as base.
+        """Create path to recovery file with given name as base.
 
         Args:
-            lockfile (str): Name of file on which to base this path,
+            lockfile: Name of file on which to base this path,
                 perhaps already prefixed with the designation of a lock file.
 
         Returns:
-            str: Path to recovery file.
+            Path to recovery file.
         """
         # Require that the lock file path be absolute, or at least relative
         # and starting with the pipeline output folder.
@@ -2050,8 +2034,7 @@ class PipelineManager(object):
     # TODO: support checkpointing via stage, basic name, function, or filename (prohibit filepath)
 
     def _checkpoint(self, stage: Any) -> bool:
-        """
-        Decide whether to stop processing of a pipeline. This is the hook
+        """Decide whether to stop processing of a pipeline. This is the hook.
 
         A pipeline can report various "checkpoints" as sort of status markers
         that designate the logical processing phase that's just been completed.
@@ -2059,11 +2042,11 @@ class PipelineManager(object):
         point" that when reached, should stop the pipeline's execution.
 
         Args:
-            stage (pypiper.Stage | str): Pipeline processing stage/phase just completed.
+            stage: Pipeline processing stage/phase just completed.
 
         Returns:
-            bool: Whether a checkpoint was created (i.e., whether it didn't
-                already exist)
+            Whether a checkpoint was created (i.e., whether it didn't
+            already exist).
 
         Raises:
             ValueError: If the stage is specified as an absolute filepath,
@@ -2113,15 +2096,14 @@ class PipelineManager(object):
         return self._write_checkpoint(_checkpoint_filepath(stage, pm=self))
 
     def _touch_checkpoint(self, check_file: str) -> bool:
-        """
-        Alternative way for a pipeline to designate a checkpoint.
+        """Alternative way for a pipeline to designate a checkpoint.
 
         Args:
-            check_file (str): Name or path of file to use as checkpoint.
+            check_file: Name or path of file to use as checkpoint.
 
         Returns:
-            bool: Whether a file was written (equivalent to whether the
-                checkpoint file already existed).
+            Whether a file was written (equivalent to whether the
+            checkpoint file already existed).
 
         Raises:
             ValueError: Raise a ValueError if the argument provided as the
@@ -2163,7 +2145,7 @@ class PipelineManager(object):
 
         return already_exists
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         """Support use as a context manager.
 
         Example:
@@ -2174,7 +2156,12 @@ class PipelineManager(object):
         """
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> Literal[False]:
         """Clean up pipeline on context manager exit.
 
         Calls stop_pipeline() on clean exit, fail_pipeline() on exception.
@@ -2385,15 +2372,12 @@ class PipelineManager(object):
         sys.exit(1)
 
     def _signal_int_handler(self, signal: int, frame: Any) -> None:
-        """
-        For catching interrupt (Ctrl +C) signals. Fails gracefully.
-        """
+        """For catching interrupt (Ctrl +C) signals. Fails gracefully."""
         signal_type = "SIGINT"
         self._generic_signal_handler(signal_type)
 
     def _exit_handler(self) -> None:
-        """
-        This function I register with atexit to run whenever the script is completing.
+        """This function I register with atexit to run whenever the script is completing.
         A catch-all for uncaught exceptions, setting status flag file to failed.
         """
 
@@ -2464,21 +2448,20 @@ class PipelineManager(object):
             del self.running_procs[pid]
 
     def _kill_child_process(self, child_pid: int | None, proc_name: str | None = None) -> None:
-        """
-        Pypiper spawns subprocesses. We need to kill them to exit gracefully,
+        """Pypiper spawns subprocesses. We need to kill them to exit gracefully,
         in the event of a pipeline termination or interrupt signal.
         By default, child processes are not automatically killed when python
         terminates, so Pypiper must clean these up manually.
         Given a process ID, this function just kills it.
 
         Args:
-            child_pid (int): Child process id.
+            child_pid: Child process id.
         """
 
         # When we kill process, it turns into a zombie, and we have to reap it.
         # So we can't just kill it and then let it go; we call wait
 
-        def pskill(proc_pid, sig=signal.SIGINT):
+        def pskill(proc_pid: int, sig: signal.Signals = signal.SIGINT) -> None:
             parent_process = psutil.Process(proc_pid)
             for child_proc in parent_process.children(recursive=True):
                 child_proc.send_signal(sig)
@@ -2671,7 +2654,7 @@ class PipelineManager(object):
         plain file. A `.gz` file that is not in the record is ignored.
 
         Raises:
-            subprocess.CalledProcessError: if the file cannot be decompressed.
+            subprocess.CalledProcessError: If the file cannot be decompressed.
         """
         if os.path.exists(path):
             return True
@@ -2752,8 +2735,7 @@ class PipelineManager(object):
             os.remove(self.compressed_file)
 
     def _cleanup(self, dry_run: bool = False) -> None:
-        """
-        Cleans up (removes) intermediate files.
+        """Cleans up (removes) intermediate files.
 
         You can register intermediate files, which will be deleted automatically
         when the pipeline completes. This function deletes them,
@@ -2761,7 +2743,7 @@ class PipelineManager(object):
         pipeline succeeds, so you shouldn't need to call it from a pipeline.
 
         Args:
-            dry_run (bool): Set to True if you want to build a cleanup
+            dry_run: Set to True if you want to build a cleanup
                 script, but not actually delete the files.
         """
 
@@ -2886,12 +2868,11 @@ class PipelineManager(object):
                     )
 
     def _memory_usage(self, pid: int | str = "self", category: str = "hwm") -> float | int:
-        """
-        Memory usage of the process in kilobytes.
+        """Memory usage of the process in kilobytes.
 
         Args:
-            pid (str): Process ID of process to check
-            category (str): Memory type to check. 'hwm' for high water mark.
+            pid: Process ID of process to check.
+            category: Memory type to check. 'hwm' for high water mark.
         """
         # Thanks Martin Geisler:
         status = None

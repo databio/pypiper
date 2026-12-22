@@ -1,4 +1,4 @@
-"""Shared utilities"""
+"""Shared utilities."""
 
 import os
 import re
@@ -270,7 +270,7 @@ def check_all_commands(
         return True
     if handle is None:
 
-        def handle(res):
+        def handle(res: Any) -> None:
             if isinstance(res, Exception):
                 raise res
             print("Command check result: {}".format(res))
@@ -332,7 +332,7 @@ def determine_uncallable(
             )
         if accumulate:
 
-            def finalize(cmd):
+            def finalize(cmd: str) -> str:
                 for p, t in transformations:
                     if p(cmd):
                         cmd = t(cmd)
@@ -345,7 +345,7 @@ def determine_uncallable(
                     "effects may lead to nondeterministic behavior."
                 )
 
-            def finalize(cmd):
+            def finalize(cmd: str) -> str:
                 print("Transformations: {}".format(transformations))
                 for p, t in transformations:
                     if p(cmd):
@@ -354,7 +354,7 @@ def determine_uncallable(
 
     else:
 
-        def finalize(cmd):
+        def finalize(cmd: str) -> str:
             return cmd
 
     return [

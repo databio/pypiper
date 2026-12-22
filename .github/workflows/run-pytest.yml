@@ -1,8 +1,10 @@
 name: Run pytests
 
 on:
-  pull_request:
+  push:
     branches: [master, dev]
+  pull_request:
+    branches: [master]
   workflow_dispatch:
     inputs: null
 

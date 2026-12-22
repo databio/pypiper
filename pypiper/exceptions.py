@@ -1,4 +1,4 @@
-"""Custom pypiper exceptions"""
+"""Custom pypiper exceptions."""
 
 from typing import Any
 
@@ -23,7 +23,9 @@ class PipelineError(Exception):
 class SubprocessError(Exception):
     """Error from a failed subprocess call."""
 
-    def __init__(self, msg="", returncode=None, cmd=None):
+    def __init__(
+        self, msg: str = "", returncode: int | None = None, cmd: str | None = None
+    ) -> None:
         self.returncode = returncode
         self.cmd = cmd
         super().__init__(msg)
@@ -82,8 +84,7 @@ class UnknownPipelineStageError(Exception):
 
 
 class PipelineHalt(Exception):
-    """
-    Execution-stopping exception for halting a pipeline.
+    """Execution-stopping exception for halting a pipeline.
 
     This is useful for stopping execution of a truly script-like pipeline.
     That is, a pipeline that doesn't bundle/define stages or wrap run() calls

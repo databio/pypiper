@@ -36,7 +36,7 @@ A key with a default may stay as it is.
     param.samtools.params   # the flags from the config file
 """
 
-from typing import Any, get_type_hints
+from typing import Any, Self, get_type_hints
 
 __all__ = ["ConfigError", "Section", "ToolParams"]
 
@@ -79,7 +79,7 @@ class Section:
         return {k: v for k, v in get_type_hints(cls).items() if not k.startswith("_")}
 
     @classmethod
-    def load(cls, data: dict | None, where: str = "config"):
+    def load(cls, data: dict | None, where: str = "config") -> Self:
         """Build the section from a mapping read from the config file.
 
         Args:
