@@ -4,7 +4,11 @@
 ### Added
 - Strict declared config. A pipeline lists the config keys it expects on `Section` classes and loads them with `pm.load_config()`. A key in the config file that the pipeline does not declare is an error. A required key must be set, by the file or by the pipeline, before the first command runs; the manager checks this by itself. `ToolParams` covers a tool's `{params: "..."}` block, and `ConfigError` is raised on a mismatch. `pm.config` still works as before for pipelines that do not use this.
 
+### Changed
+- `NGSTk.count_reads_in_peaks()` replaces three methods that did the same job under misleading names: `calc_frip()`, `simple_frip()` and `calculate_frip()`. It builds a command that prints the number of reads that overlap a peak file, and its `tool` argument picks `samtools` (the default) or `sambamba`. To update a pipeline, replace `ngstk.simple_frip` with `ngstk.count_reads_in_peaks`. For `calculate_frip(bam, bed, output)`, use `count_reads_in_peaks(bam, bed, tool="sambamba") + " > " + output`.
+
 ### Removed
+- `NGSTk.calc_frip()`, `simple_frip()` and `calculate_frip()`; see `count_reads_in_peaks()` above.
 - Docker support, deprecated in 0.15.3: `PipelineManager.get_container()`, `remove_container()`, and the `container` argument of `run()` and `callprint()`. It worked only with Docker on Linux, and it hid the real tool from pypiper's memory and process tracking. To run tools in containers, use [bulker](https://bulker.io) or run the whole pipeline inside a container. If you passed `default_return_code` to `run()` by position, pass it by name now.
 
 ## [0.15.3] -- unreleased

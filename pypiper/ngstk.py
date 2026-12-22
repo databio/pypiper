@@ -1591,50 +1591,38 @@ class NGSTk:
         )
         return cmd
 
-    def calc_frip(self, input_bam: str, input_bed: str, threads: int = 4) -> str:
-        """
-        Count the reads in peaks.
+    def count_reads_in_peaks(
+        self, input_bam: str, input_bed: str, threads: int = 4, tool: str = "samtools"
+    ) -> str:
+        """Build a command that counts the reads that overlap a set of peaks.
 
-        A file of with a pool of sequencing reads and a file with peak call
-        regions define the operation that will be performed. Thread count
-        for samtools can be specified as well.
+        The command prints one number: the count of reads in peaks. Each read
+        is counted once. To get the fraction of reads in peaks (FRiP), divide
+        by the total number of aligned reads.
 
-        Args:
-            input_bam: sequencing reads file
-            input_bed: file with called peak regions
-            threads (int): number of threads samtools may use
-
-        Returns:
-            str: number of reads in peaks defined in given peaks file, as
-                printed by samtools (a count, not a fraction)
-        """
-        cmd = self.simple_frip(input_bam, input_bed, threads)
-        return subprocess.check_output(cmd, shell=True).decode().strip()
-
-    def simple_frip(self, input_bam: str, input_bed: str, threads: int = 4) -> str:
-        cmd = "{} view".format(self.tools.samtools)
-        cmd += " -@ {} -c -L {}".format(threads, input_bed)
-        cmd += " " + input_bam
-        return cmd
-
-    def calculate_frip(self, input_bam: str, input_bed: str, output: str, cpus: int = 4) -> str:
-        """
-        Build a command that writes the number of reads in peaks to a file.
+        Example:
+            cmd = ngstk.count_reads_in_peaks("reads.bam", "peaks.bed")
+            reads_in_peaks = int(pm.checkprint(cmd))
 
         Args:
-            input_bam: sequencing reads file
-            input_bed: file with called peak regions
-            output: file to write the count to
-            cpus: number of threads sambamba may use
+            input_bam: Sequencing reads file, sorted and indexed.
+            input_bed: File with called peak regions.
+            threads: Number of threads the tool may use.
+            tool: Which tool counts the reads: "samtools" or "sambamba".
 
         Returns:
-            str: command that writes one number to ``output`` (a count, not a
-                fraction). Each read is counted once.
+            The command, as a string.
+
+        Raises:
+            ValueError: If tool is not "samtools" or "sambamba".
         """
-        cmd = self.tools.sambamba + " view -t {0} -c".format(cpus)
-        cmd += " -L {0}".format(input_bed)
-        cmd += " {0} > {1}".format(input_bam, output)
-        return cmd
+        if tool == "samtools":
+            cmd = "{} view -@ {} -c".format(self.tools.samtools, threads)
+        elif tool == "sambamba":
+            cmd = "{} view -t {} -c".format(self.tools.sambamba, threads)
+        else:
+            raise ValueError("Unknown tool '{}'; choose 'samtools' or 'sambamba'.".format(tool))
+        return cmd + " -L {} {}".format(input_bed, input_bam)
 
     def macs2_call_peaks(
         self,

@@ -111,21 +111,22 @@ class TestNGSTkWithNGSTools:
         assert tk.tools.samtools == "samtools"
 
 
-def test_calc_frip_runs_whole_command():
-    """calc_frip passes the full command, not only its first word (#139)."""
+def test_count_reads_in_peaks_builds_command_for_each_tool():
+    """Both tools count reads with -c -L, so the count ignores BED columns (#85)."""
+    import pytest
+
     tk = NGSTk()
-    tk.tools.samtools = "echo"
     assert (
-        tk.calc_frip("reads.bam", "peaks.bed", threads=2) == "view -@ 2 -c -L peaks.bed reads.bam"
+        tk.count_reads_in_peaks("reads.bam", "peaks.bed", threads=2)
+        == "samtools view -@ 2 -c -L peaks.bed reads.bam"
     )
-
-
-def test_calculate_frip_counts_reads_whatever_the_bed_columns():
-    """The count must not depend on how many columns the peak file has (#85)."""
-    tk = NGSTk()
     tk.tools.sambamba = "sambamba"
-    cmd = tk.calculate_frip("reads.bam", "peaks.bed", "frip.txt", cpus=2)
-    assert cmd == "sambamba view -t 2 -c -L peaks.bed reads.bam > frip.txt"
+    assert (
+        tk.count_reads_in_peaks("reads.bam", "peaks.bed", threads=2, tool="sambamba")
+        == "sambamba view -t 2 -c -L peaks.bed reads.bam"
+    )
+    with pytest.raises(ValueError):
+        tk.count_reads_in_peaks("reads.bam", "peaks.bed", tool="bedtools")
 
 
 def test_macs2_genome_size_accepts_names_and_numbers():
