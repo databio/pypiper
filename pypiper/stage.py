@@ -21,7 +21,10 @@ class Stage(object):
         f_args: Positional arguments for func.
         f_kwargs: Keyword arguments for func.
         name: Stage name. Defaults to func.__name__.
-        checkpoint: Whether to create a checkpoint file. Default: True.
+        checkpoint: Whether to create a checkpoint file when the stage
+            finishes. Default: True. With False, the pipeline has no record
+            that the stage was done, so the stage runs again on every run.
+            Use False for a stage that should always rerun.
         nofail: Allow stage failure without failing the pipeline.
     """
 

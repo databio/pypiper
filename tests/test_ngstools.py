@@ -118,3 +118,24 @@ def test_calc_frip_runs_whole_command():
     assert (
         tk.calc_frip("reads.bam", "peaks.bed", threads=2) == "view -@ 2 -c -L peaks.bed reads.bam"
     )
+
+
+def test_calculate_frip_counts_reads_whatever_the_bed_columns():
+    """The count must not depend on how many columns the peak file has (#85)."""
+    tk = NGSTk()
+    tk.tools.sambamba = "sambamba"
+    cmd = tk.calculate_frip("reads.bam", "peaks.bed", "frip.txt", cpus=2)
+    assert cmd == "sambamba view -t 2 -c -L peaks.bed reads.bam > frip.txt"
+
+
+def test_macs2_genome_size_accepts_names_and_numbers():
+    """The -g value comes from the name table, or is the number given."""
+    import pytest
+
+    tk = NGSTk()
+    assert " -g 2700000000.0 " in tk.macs2_call_peaks("t.bam", "out", "s1", "hg38")
+    assert " -g 2652783500 " in tk.macs2_call_peaks("t.bam", "out", "s1", 2652783500)
+    assert " -g 1.2e8 " in tk.macs2_call_peaks_atacseq("t.bam", "out", "s1", "1.2e8")
+    assert " -g mm " in tk.macs2_call_peaks_atacseq("t.bam", "out", "s1", "mm")
+    with pytest.raises(ValueError, match="mm39"):
+        tk.macs2_call_peaks("t.bam", "out", "s1", "mm39")

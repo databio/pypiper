@@ -24,7 +24,7 @@ pipeline = pypiper.PipelineManager(name="my_pipeline", outfolder="out", \
                     args=args)
 ```
 
-Once you've added pypiper arguments, your pipeline will then enable a few built-in arguments: `--recover`, `--follow`, and `--dirty`, for example. As a side bonus, all arguments (including any of your custom arguments) will be recorded in the log outputs. 
+Once you've added pypiper arguments, your pipeline will then enable a few built-in arguments: `--recover`, `--force-follow`, and `--dirty`, for example. As a side bonus, all arguments (including any of your custom arguments) will be recorded in the log outputs. 
 
 That's the basics. But you can customize things for more efficiency using a simple set of pre-built args and groups of args in pypiper:
 
@@ -36,8 +36,8 @@ With that said, there are a few universal (Pypiper-added) options that are frequ
   - `-R, --recover`
     Recover mode, overwrite locks. This argument will tell pypiper to recover from a failed previous run. Pypiper will execute commands until it encounters a locked file, at which point it will re-execute the failed command and continue from there.
 
-  - `-F, --follow`
-    Force run follow-functions. By default, follow-functions are only run if their corresponding `run` command was run; with this option you can force all follow functions to run. This is useful for regenerating QC data on existing output. For more details, see :ref:`the follow argument <the_follow_argument>`.
+  - `-F, --force-follow`
+    Force run follow-functions. By default, follow-functions are only run if their corresponding `run` command was run; with this option you can force all follow functions to run. This is useful for regenerating QC data on existing output. For more details, see [the follow argument](advanced-run-method.md).
 
   - `-D, --dirty`
     Make all cleanups manual. By default, pypiper pipelines will delete any intermediate files. For debugging, you may want to turn this option off -- you can do that by specifying **dirty mode**.
@@ -61,7 +61,8 @@ Individual arguments that are understood and used by pypiper:
 - `-R, --recover`: for a failed pipeline run, start off at the last successful step. 
 - `-N, --new-start`: Just recreate everything, even if it exists.
 - `-D, --dirty`: Disables automatic cleaning of temporary files, so all intermediate files will still exist after a pipeline run (either successful or failed). Useful for debugging a pipeline even if it succeeds.
-- `-F, --follow`: Runs all `follow-functions`, regardless of whether the accompanying command is run.
+- `-F, --force-follow`: Runs all `follow-functions`, regardless of whether the accompanying command is run.
+- `-T, --testmode`: A dry run. Pypiper prints each command and writes it to the log, but runs nothing. It does not change the pipeline's status flag, does not report `Time` or `Success`, and does not delete intermediate files. Results your pipeline reports itself with `report_result()` are still written.
 - `-C, --config`: Pypiper pipeline config yaml file.
 
 Individual arguments just provided for convenience and standardization:
@@ -76,7 +77,7 @@ Individual arguments just provided for convenience and standardization:
 
 ## Pre-built collections of arguments added via `groups`:
 
-- pypiper: `recover`, `new-start`, `dirty`, `follow`
+- pypiper: `recover`, `new-start`, `dirty`, `force-follow`, `testmode`, and the logging options (`silent`, `verbosity`, `logdev`)
 - common: `input`, `sample-name`
 - config: `config`
 - checkpoint: `start-point`, `stop-before`, `stop-after`

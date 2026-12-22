@@ -18,6 +18,7 @@ import os
 import platform
 import re
 import shlex  # for splitting commands like a shell does
+import shutil
 import signal
 import subprocess
 import sys
@@ -143,6 +144,10 @@ class PipelineManager(object):
         pipestat_additional_properties: Allow results not in schema.
             None (default) uses schema's own setting.
         pipestat_result_formatter: Callable for formatting reported results.
+        pipestat_kwargs: Extra keyword arguments handed straight to pipestat
+            when its manager is built, using pipestat's own names (for
+            example ``{"project_name": "my_project"}``). A key given here
+            wins over the value pypiper would have passed.
     """
 
     def __init__(
@@ -170,6 +175,7 @@ class PipelineManager(object):
         pipestat_validate_results: bool | None = None,
         pipestat_additional_properties: bool | None = None,
         pipestat_result_formatter: Callable | None = None,
+        pipestat_kwargs: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> None:
         # Params defines the set of options that could be updated via
@@ -364,6 +370,12 @@ class PipelineManager(object):
         self.cleanup_list = []
         self.cleanup_list_conditional = []
 
+        # Files to compress when the pipeline completes (see compress_add).
+        # The record lists the files pypiper compressed in earlier runs, so a
+        # rerun can restore a missing target from its compressed copy.
+        self.compress_list = []
+        self.compressed_file = _pipeline_filepath(self, suffix="_compressed.tsv")
+
         # Register handler functions to deal with interrupt and termination signals;
         # If received, we would then clean up properly (set pipeline status to FAIL, etc).
         # signal.signal() only works in the main thread; skip if called from a
@@ -412,7 +424,7 @@ class PipelineManager(object):
             # Pass record_identifier at construction so pipestat can fill a
             # {record_identifier} placeholder in the config's results_file_path.
             # Pypiper owns the record identity; it overrides any value in the config.
-            self._pipestat_manager = PipestatManager(
+            psm_kwargs = dict(
                 config_file=pipestat_config_resolved,
                 record_identifier=self.pipestat_record_identifier
                 or _get_arg(args_dict, "pipestat_sample_name")
@@ -420,12 +432,14 @@ class PipelineManager(object):
                 pipeline_type=self.pipestat_pipeline_type,
                 multi_pipelines=multi,
             )
+            psm_kwargs.update(pipestat_kwargs or {})
+            self._pipestat_manager = PipestatManager(**psm_kwargs)
             # Sync pipeline_stats_file to pipestat's actual results file location
             # so that _refresh_stats() reads from the correct file.
             if self._pipestat_manager.file:
                 self.pipeline_stats_file = self._pipestat_manager.file
         else:
-            self._pipestat_manager = PipestatManager.from_file_backend(
+            psm_kwargs = dict(
                 results_file_path=self.pipestat_results_file
                 or _get_arg(args_dict, "pipestat_results_file")
                 or self.pipeline_stats_file,
@@ -439,6 +453,8 @@ class PipelineManager(object):
                 validate_results=resolved_validate,
                 additional_properties=pipestat_additional_properties,
             )
+            psm_kwargs.update(pipestat_kwargs or {})
+            self._pipestat_manager = PipestatManager.from_file_backend(**psm_kwargs)
 
         # Set result formatter as property (removed from __init__)
         if pipestat_result_formatter:
@@ -705,10 +721,7 @@ class PipelineManager(object):
         self.info("* Sample name: " + self.pipestat_record_identifier + "\n")
         self.info("\n----------------------------------------\n")
         self.status = "running"
-        self.pipestat.set_status(
-            record_identifier=self._pipestat_manager.record_identifier,
-            status_identifier="running",
-        )
+        self._record_status("running")
 
         # Record the start in PIPE_profile and PIPE_commands output files so we
         # can trace which run they belong to
@@ -720,15 +733,25 @@ class PipelineManager(object):
                 + "\n\n"
             )
 
-        with open(self.pipeline_profile_file, "a") as myfile:
-            myfile.write(
-                "# Pipeline started at "
-                + time.strftime("%m-%d %H:%M:%S", time.localtime(self.starttime))
-                + "\n\n"
-                + "# "
-                + "\t".join(PROFILE_COLNAMES)
-                + "\n"
-            )
+        # The profile header is written with the first profiled command, so a
+        # run that reuses every target adds nothing to the profile file.
+        self._profile_header_written = False
+
+    def _record_status(self, status: str) -> None:
+        """Record the pipeline status with pipestat, except in test mode.
+
+        A dry run (testmode) runs no commands, so it must not mark the
+        pipeline as running, completed or failed.
+
+        Args:
+            status: Status name, for example "running" or "completed".
+        """
+        if self.testmode:
+            return
+        self.pipestat.set_status(
+            record_identifier=self._pipestat_manager.record_identifier,
+            status_identifier=status,
+        )
 
     def _set_status_flag(self, status: str) -> None:
         """
@@ -992,7 +1015,7 @@ class PipelineManager(object):
             # os.path.exists returns True for either a file or directory; .isfile is file-only
             if (
                 target is not None
-                and all([os.path.exists(t) for t in target])
+                and all([self._target_satisfied(t) for t in target])
                 and not any([os.path.isfile(lf) for lf in lock_files])
                 and not local_newstart
             ):
@@ -1255,9 +1278,6 @@ class PipelineManager(object):
                 self.warning("Warning: couldn't add memory use for process: {}".format(proc.pid))
                 return 0
 
-        def display_memory(memval):
-            return None if memval < 0 else "{}GB".format(round(memval, 3))
-
         def make_hash(o):
             """
             Convert the object to string and hash it, return None in case of failure
@@ -1355,7 +1375,7 @@ class PipelineManager(object):
                 pid=current_pid,
                 cmd=self.running_procs[current_pid]["proc_name"],
                 ret=processes[i].returncode,
-                mem=display_memory(local_maxmems[i]),
+                mem=self._format_memory(local_maxmems[i]),
             )
 
             # report process profile
@@ -1404,7 +1424,7 @@ class PipelineManager(object):
         info = (
             "Elapsed time: " + str(datetime.timedelta(seconds=self.time_elapsed(start_time))) + "."
         )
-        info += " Running peak memory: {pipe}.".format(pipe=display_memory(self.peak_memory))
+        info += " Running peak memory: {pipe}.".format(pipe=self._format_memory(self.peak_memory))
         # if len(proc_wrapup_text) == 1:
         # info += " {}".format(proc_wrapup_text[0])
 
@@ -1473,8 +1493,8 @@ class PipelineManager(object):
 
         info = "Process " + str(p.pid) + " returned: (" + str(p.returncode) + ")."
         if not shell:
-            info += " Peak memory: (Process: " + str(round(local_maxmem, 3)) + "GB;"
-            info += " Pipeline: " + str(round(self.peak_memory, 3)) + "GB)\n"
+            info += " Peak memory: (Process: {};".format(self._format_memory(local_maxmem))
+            info += " Pipeline: {})\n".format(self._format_memory(self.peak_memory))
 
         self.info(info + "\n")
         if p.returncode != 0:
@@ -1542,6 +1562,18 @@ class PipelineManager(object):
     ###################################
     # Logging functions
     ###################################
+
+    @staticmethod
+    def _format_memory(gigabytes: float) -> str | None:
+        """Format a memory value for the log, the same way everywhere.
+
+        Args:
+            gigabytes: Memory in GB; negative means not measured.
+
+        Returns:
+            For example "0.0021GB", or None if not measured.
+        """
+        return None if gigabytes < 0 else "{}GB".format(round(gigabytes, 4))
 
     def debug(self, msg: str, *args: Any, **kwargs: Any) -> None:
         self._logger.debug(msg, *args, **kwargs)
@@ -1682,6 +1714,16 @@ class PipelineManager(object):
             + str(rel_lock_name)
         )
         with open(self.pipeline_profile_file, "a") as myfile:
+            if not self._profile_header_written:
+                myfile.write(
+                    "# Pipeline started at "
+                    + time.strftime("%m-%d %H:%M:%S", time.localtime(self.starttime))
+                    + "\n\n"
+                    + "# "
+                    + "\t".join(PROFILE_COLNAMES)
+                    + "\n"
+                )
+                self._profile_header_written = True
             myfile.write(message_raw + "\n")
 
     def report_result(
@@ -2202,10 +2244,7 @@ class PipelineManager(object):
             self.info("Total time: " + str(total_time))
             reason = str(exc) if isinstance(exc, str) else f"{type(exc).__name__}: {exc}"
             self.info("Failure reason: " + reason)
-            self.pipestat.set_status(
-                record_identifier=self._pipestat_manager.record_identifier,
-                status_identifier="failed",
-            )
+            self._record_status("failed")
 
         if isinstance(exc, str):
             exc = RuntimeError(exc)
@@ -2294,18 +2333,19 @@ class PipelineManager(object):
         if self._config_sections and not self._config_validated:
             if unset := unset_keys(self._config_sections):
                 self.warning("Config was never validated; keys not set: " + ", ".join(unset))
-        self.pipestat.set_status(
-            record_identifier=self._pipestat_manager.record_identifier,
-            status_identifier=status,
-        )
-        self._cleanup()
+        self._record_status(status)
         elapsed_time_this_run = str(datetime.timedelta(seconds=self.time_elapsed(self.starttime)))
-        self.report_result("Time", elapsed_time_this_run, nolog=True)
-        self.report_result("Success", time.strftime("%m-%d-%H:%M:%S"), nolog=True)
+        if self.testmode:
+            # A dry run ran nothing: delete no files and claim no success.
+            self.info("Test mode: no commands were run, so status, Time and Success are unchanged.")
+        else:
+            self._cleanup()
+            if status == COMPLETE_FLAG and not self.dirty:
+                self._compress()
+            self.report_result("Time", elapsed_time_this_run, nolog=True)
+            self.report_result("Success", time.strftime("%m-%d-%H:%M:%S"), nolog=True)
 
         self.info("\n### Pipeline completed. Epilogue")
-        # print("* " + "Total elapsed time".rjust(20) + ":  "
-        #       + str(datetime.timedelta(seconds=self.time_elapsed(self.starttime))))
         self.info("* " + "Elapsed time (this run)".rjust(30) + ":  " + elapsed_time_this_run)
         self.info(
             "* "
@@ -2317,11 +2357,8 @@ class PipelineManager(object):
             "* "
             + "Peak memory (this run)".rjust(30)
             + ":  "
-            + str(round(self.peak_memory, 4))
-            + " GB"
+            + str(self._format_memory(self.peak_memory))
         )
-        # self.info("* " + "Total peak memory (all runs)".rjust(30) + ":  " +
-        #     str(round(self.peak_memory, 4)) + " GB")
 
         if not self.halted:
             t = time.strftime("%Y-%m-%d %H:%M:%S")
@@ -2580,6 +2617,140 @@ class PipelineManager(object):
             while regex in self.cleanup_list_conditional:
                 self.cleanup_list_conditional.remove(regex)
 
+    def compress_add(self, regex: str | None) -> None:
+        """Register files to be compressed when the pipeline succeeds.
+
+        Example:
+            pm.run(cmd, target="aligned.sam")
+            pm.compress_add("aligned.sam")
+            pm.compress_add("fastq/*.fastq")
+            pm.compress_add(None)  # no-op, safe for unset variables
+
+        Use this for files that are worth keeping but large on disk. Files
+        are compressed with gzip (`.gz` is added to the name) after cleanup,
+        and only when the pipeline completes. Nothing is compressed if the
+        PipelineManager was created with dirty=True.
+
+        Pypiper records what it compressed. On a rerun, a target that it
+        compressed is decompressed when its step is checked, so the step is
+        skipped and later steps find the file. It is compressed again at the
+        end.
+
+        Args:
+            regex: Unix glob pattern or filename to compress. None is a no-op.
+        """
+        if regex is None:
+            return
+        self.compress_list.append(regex)
+
+    def _read_compressed_record(self) -> dict[str, str]:
+        """Return the files pypiper compressed in earlier runs.
+
+        The record is a table with one row per file: target, compressed file
+        and date, with paths relative to the output folder.
+
+        Returns:
+            Absolute target path mapped to the date it was compressed.
+        """
+        try:
+            with open(self.compressed_file) as f:
+                rows = [line.rstrip("\n").split("\t") for line in f]
+        except FileNotFoundError:
+            return {}
+        return {
+            os.path.abspath(os.path.join(self.outfolder, row[0])): row[2]
+            for row in rows[1:]
+            if len(row) == 3
+        }
+
+    def _target_satisfied(self, path: str) -> bool:
+        """Say whether a target exists, restoring it if pypiper compressed it.
+
+        A missing target that is in the record of compressed files is
+        decompressed here, so the step is skipped and later steps find the
+        plain file. A `.gz` file that is not in the record is ignored.
+
+        Raises:
+            subprocess.CalledProcessError: if the file cannot be decompressed.
+        """
+        if os.path.exists(path):
+            return True
+        abspath = os.path.abspath(path)
+        if not os.path.isfile(abspath + ".gz") or abspath not in self._read_compressed_record():
+            return False
+        if not self.testmode:
+            self.info("Restoring compressed target: `{}.gz`".format(path))
+            subprocess.run(self._ziptool() + ["-d", abspath + ".gz"], check=True)
+        return True
+
+    def _ziptool(self) -> list[str]:
+        """Return the compression command: pigz with several cores, else gzip."""
+        try:
+            cores = int(self.cores)
+        except (TypeError, ValueError):
+            cores = 1
+        if cores > 1 and shutil.which("pigz"):
+            return ["pigz", "-f", "-p", str(cores)]
+        return ["gzip", "-f"]
+
+    def _compress(self) -> None:
+        """Compress the files on the compress list and save the record.
+
+        It runs when the pipeline completes, after cleanup, so a file that is
+        also on the clean list is already gone. A file that cannot be
+        compressed gives a warning and does not fail the pipeline.
+        """
+        previous = self._read_compressed_record()
+        # A broad pattern must not compress pypiper's own files.
+        own_files = {
+            os.path.abspath(f)
+            for f in (
+                self.compressed_file,
+                self.pipeline_log_file,
+                self.pipeline_profile_file,
+                self.pipeline_stats_file,
+                self.pipeline_commands_file,
+                self.cleanup_file,
+            )
+        }
+        compressed = set()
+        for expr in self.compress_list:
+            for file in glob.glob(expr):
+                if not os.path.isfile(file) or file.endswith(".gz"):
+                    continue
+                abspath = os.path.abspath(file)
+                if abspath in compressed or abspath in own_files:
+                    continue
+                self.debug("Compressing `{}`".format(file))
+                try:
+                    returncode = subprocess.run(self._ziptool() + [abspath], check=False).returncode
+                except OSError as e:
+                    returncode = str(e)
+                if returncode == 0:
+                    compressed.add(abspath)
+                else:
+                    self.warning("Could not compress file: `{}` ({})".format(file, returncode))
+        if compressed:
+            self.info("Compressed {} file(s)".format(len(compressed)))
+
+        # Keep the rows of files that are still compressed from earlier runs.
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        record = {p: date for p, date in previous.items() if p not in compressed}
+        record.update({p: now for p in compressed})
+        record = {
+            p: date
+            for p, date in record.items()
+            if os.path.isfile(p + ".gz") and not os.path.exists(p)
+        }
+        if record:
+            with open(self.compressed_file, "w") as f:
+                f.write("target\tcompressed_file\tdate\n")
+                for path in sorted(record):
+                    rel = os.path.relpath(path, self.outfolder)
+                    f.write("{}\t{}.gz\t{}\n".format(rel, rel, record[path]))
+        elif os.path.exists(self.compressed_file):
+            os.remove(self.compressed_file)
+
     def _cleanup(self, dry_run: bool = False) -> None:
         """
         Cleans up (removes) intermediate files.
@@ -2665,13 +2836,36 @@ class PipelineManager(object):
                     except Exception:
                         pass
             else:
-                self.info(
-                    "\nConditional flag found: " + str([os.path.basename(i) for i in flag_files])
-                )
-                self.info(
-                    "\nThese conditional files were left in place:\n\n- "
-                    + "\n- ".join(self.cleanup_list_conditional)
-                )
+                kept = [
+                    f
+                    for expr in self.cleanup_list_conditional
+                    for f in glob.glob(expr)
+                    if os.path.isfile(f) or os.path.isdir(f)
+                ]
+                if kept:
+                    flag_names = [os.path.basename(f) for f in flag_files]
+                    if len(flag_names) == 1:
+                        status = os.path.splitext(flag_names[0])[0].rsplit("_", 1)[-1]
+                        reason = "another pipeline in this folder has a {} flag".format(status)
+                    else:
+                        reason = "other pipelines in this folder have flags that are not completed"
+                    plural = len(kept) != 1
+                    self.info(
+                        "\nFinished. {n} temporary file{s} {were} kept instead of deleted:\n  {files}\n\n"
+                        "Temporary files were retained because {reason}:\n  {flags}\n\n"
+                        "Once {that} done, delete the kept file{s} with:\n  {script}".format(
+                            n=len(kept),
+                            s="s" if plural else "",
+                            were="were" if plural else "was",
+                            files="\n  ".join(kept),
+                            reason=reason,
+                            flags="\n  ".join(flag_names),
+                            that="that pipeline is"
+                            if len(flag_names) == 1
+                            else "those pipelines are",
+                            script=self.cleanup_file,
+                        )
+                    )
                 # Produce a cleanup script.
                 no_cleanup_script = []
                 for cleandir in self.cleanup_list_conditional:

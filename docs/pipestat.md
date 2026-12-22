@@ -40,6 +40,8 @@ pm = pypiper.PipelineManager(
 
 Pypiper does not look for a schema on its own. You have to pass the path.
 
+When a pipeline stops, pypiper reports two results of its own: `Time` (the run time) and `Success` (a timestamp). Both are strings. If your schema forbids results it does not list (`additionalProperties: false`), list these two as well, or the pipeline will fail at the end with `Can't report result 'Time'; not defined in schema`.
+
 ### Advanced features
 
 #### Configure custom pipestat options
@@ -56,6 +58,17 @@ pm = pypiper.PipelineManager(
   pipestat_config="custom_pipestat_config.yaml",
 )
 ```
+
+For any other pipestat option, pass `pipestat_kwargs`, a dictionary that is handed straight to pipestat using pipestat's own argument names:
+
+```python
+pm = pypiper.PipelineManager(
+  ...,
+  pipestat_kwargs={"project_name": "my_project", "flag_file_dir": "flags"},
+)
+```
+
+A key in `pipestat_kwargs` wins over the value pypiper would have passed.
 
 If your pipeline uses `add_pypiper_args` with the `pipestat` group, users can also set these on the command line, for example with `--pipestat-schema` and `--pipestat-results-file`. See [Automatic command-line arguments](cli.md).
 

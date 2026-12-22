@@ -158,7 +158,7 @@ class Pipeline(object):
             _internal_to_external[internal_name] = name
             self._stages.append(stage)
 
-        self.skipped, self.executed = None, None
+        self.skipped, self.executed, self.failed = None, None, None
 
     @property
     def outfolder(self) -> str:
@@ -349,12 +349,22 @@ class Pipeline(object):
                 stage.run()
             except Exception as e:
                 self.manager._triage_error(e, nofail=stage.nofail)
+                # Still here, so this was a nofail stage; remember it.
+                self.failed.append(stage)
             else:
                 self.checkpoint(stage)
             self.executed.append(stage)
 
         # Add any unused stages to the collection of skips.
         self.skipped.extend(self._stages[stop_index:])
+
+        if self.failed:
+            self.manager.warning(
+                "{} stage(s) failed but did not stop the pipeline (nofail): {}".format(
+                    len(self.failed),
+                    ", ".join(getattr(s, "name", str(s)) for s in self.failed),
+                )
+            )
 
         # Where we stopped determines the shutdown mode.
         if stop_index == len(self._stages):
@@ -368,7 +378,7 @@ class Pipeline(object):
 
     def _reset(self) -> None:
         """Scrub decks with respect to Stage status/label tracking."""
-        self.skipped, self.executed = [], []
+        self.skipped, self.executed, self.failed = [], [], []
 
     def _start_index(self, start: str | None = None) -> int:
         """Seek to the first stage to run."""

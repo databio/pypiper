@@ -8,11 +8,21 @@
 - Docker support, deprecated in 0.15.3: `PipelineManager.get_container()`, `remove_container()`, and the `container` argument of `run()` and `callprint()`. It worked only with Docker on Linux, and it hid the real tool from pypiper's memory and process tracking. To run tools in containers, use [bulker](https://bulker.io) or run the whole pipeline inside a container. If you passed `default_return_code` to `run()` by position, pass it by name now.
 
 ## [0.15.3] -- unreleased
+### Added
+- `PipelineManager(pipestat_kwargs={...})`: a dictionary of extra options handed straight to pipestat, by pipestat's own names. Use it for pipestat options that have no pypiper argument, such as `project_name` or `flag_file_dir`.
+- A docs guide, "Parallel commands in pypiper": why pypiper runs commands in order, and how to run commands at the same time when you need to.
+- `PipelineManager.compress_add()`: mark files to be compressed with gzip when the pipeline completes, for files that are worth keeping but large. On a rerun, a target that pypiper compressed is decompressed in place of repeating its command, and compressed again at the end. See "Compressing files you keep" in the cleanup docs.
+- `Pipeline.failed`: the stages marked `nofail` that failed during `run()`. When there are any, the pipeline logs a warning that names them before it finishes.
+
 ### Deprecated
 - Docker support: `PipelineManager.get_container()`, `remove_container()`, and the `container` argument of `run()` and `callprint()`. Using them now logs a warning. They will be removed in 0.16. To run tools in containers, use [bulker](https://bulker.io) or run the whole pipeline inside a container.
 
 ### Changed
 - The end-of-run summary line "Total elapsed time (all runs)" is now "Total process time (all runs)". It sums the time of the commands that ran, not wall-clock time, so it can be shorter than the elapsed time of one run.
+- The log message for conditional cleanup is clearer. When files added with `clean_add(..., conditional=True)` are kept because another pipeline in the folder is not completed, the log now lists the kept files, names the flag file that caused it, and gives the path of the cleanup script. The cleanup docs now describe conditional cleanup.
+- Memory figures in the log now all use one format (GB, four decimal places). Before, the per-command lines and the end-of-run "Peak memory" line were rounded differently, so they could disagree.
+- Python 3.10 is no longer supported; it reached end of life in October 2026. Pypiper now needs Python 3.11 or newer.
+- The profile file (`*_profile.tsv`) gets its run header with the first command that runs. A run that reuses every target no longer adds an empty header to the file.
 - The "Failure reason" log line now includes the exception type, for example `Failure reason: KeyError: 'z_px'`.
 
 ### Fixed
@@ -20,6 +30,9 @@
 - `Pipeline.run()` now respects `new_start` (`-N`): it reruns every stage instead of skipping stages that have a checkpoint file.
 - `add_pypiper_args()` no longer fails with `ArgumentError: --silent` on a parser that already has the logmuse options from `logmuse.add_logging_options()`.
 - `NGSTk.calc_frip()` now runs the whole samtools command. Before, it ran `samtools` with no arguments. Its docstring now says it returns the count of reads in peaks, not a fraction.
+- `NGSTk.calculate_frip()` now counts reads with `sambamba view -c -L`. Before, it summed column 5 of `sambamba depth region`, which is the read count only for a 3-column BED file, so a peak file with more columns gave a wrong number. It also wrote an empty file when there were no peaks. The new count takes each read once, where the old one counted a read once for every peak it overlapped.
+- `NGSTk.macs2_call_peaks()` and `macs2_call_peaks_atacseq()` now accept the effective genome size as a number, or a MACS2 shortcut (`hs`, `mm`, `ce`, `dm`), in the `genome` argument. Before, any genome outside a fixed list of five names failed with a `KeyError`. An unknown name now gives a `ValueError` that lists the choices.
+- Test mode (`-T`, `--testmode`) no longer marks the pipeline as completed. A dry run used to write a `completed` status flag, report `Time` and `Success`, and delete files on the clean list, even though it ran nothing. Looper would then skip the sample as done. Test mode now leaves all of these alone. It is also now in the docs.
 - Total elapsed time no longer counts a piped command once for each process in the pipe.
 - Checkpoint files are written correctly when the output folder is a relative path. Before, the folder name was added twice and the run failed with `FileNotFoundError`.
 
