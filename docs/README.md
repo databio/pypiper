@@ -16,7 +16,7 @@
 
 
 ## What makes pypiper better? 
-With Pypiper, **simplicity is paramount**. Prerequisites are few: base Python and 2 common packages (`pyyaml` and `psutil`). It should take fewer than 15 minutes to build your first pipeline and only an hour or two to learn the advanced features. Pypiper pipelines are:
+With Pypiper, **simplicity is paramount**. Prerequisites are few: Python and a handful of small packages. It should take fewer than 15 minutes to build your first pipeline and only an hour or two to learn the advanced features. Pypiper pipelines are:
 
 1. written in pure Python, so they do not require learning a new language;
 2. easy to modify, so they are simple to update and maintain;
@@ -26,16 +26,10 @@ These traits make pypiper ideally suited for **pipelines under active developmen
 
 ## Installing
 
-Releases are posted as [GitHub releases](https://github.com/databio/pypiper/releases), or you can install from PyPI using `pip`:
+Releases are posted as [GitHub releases](https://github.com/databio/pypiper/releases), or you can install from PyPI with [uv](https://docs.astral.sh/uv/). The package name on PyPI is `piper`:
 
-Global scope for single user:
 ```console
-pip install --user --upgrade piper
-```
-
-Within an active virtual environment:
-```console
-pip install --upgrade piper
+uv pip install piper
 ```
 
 ## Quick start

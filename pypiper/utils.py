@@ -851,7 +851,7 @@ def _determine_args(
         "pypiper": ["recover", "new-start", "dirty", "force-follow", "testmode"]
         + [*LOGGING_CLI_OPTDATA],
         "config": ["config"],
-        "checkpoint": ["stop-before", "stop-after"],
+        "checkpoint": ["start-point", "stop-before", "stop-after"],
         "resource": ["mem", "cores"],
         "looper": ["config", "output-parent", "mem", "cores", "pipeline-name"],
         "common": ["input", "sample-name"],
@@ -1089,6 +1089,9 @@ def _add_args(parser: Any, args: list[str], required: list[str] | None) -> Any:
         argdata["required"] = arg in required
 
         long_opt = "--{}".format(arg)
+        if arg in LOGGING_CLI_OPTDATA and long_opt in parser._option_string_actions:
+            # logmuse.add_logging_options was already called on this parser
+            continue
         opts = (short_opt, long_opt) if short_opt else (long_opt,)
         if arg in required:
             required_named.add_argument(*opts, **argdata)

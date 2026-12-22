@@ -30,7 +30,9 @@ Why is this useful? The major use cases are QC checks and reporting results. We 
 
 ## The `container` argument
 
-If you specify a string here, `pypiper` will wrap the command in a `docker run` call using the given `container` image name.
+Deprecated: this argument and `get_container()` will be removed in 0.16. To run tools in containers, use [bulker](https://bulker.io) or run the whole pipeline inside a container.
+
+If you specify the ID of a running container here, `pypiper` runs the command inside it with `docker exec`.
 
 ## The `shell` argument: Python subprocess types
 
