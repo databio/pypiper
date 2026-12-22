@@ -969,10 +969,13 @@ def _add_args(parser: Any, args: list[str], required: list[str] | None) -> Any:
             "-T",
             {"action": "store_true", "help": "Only print commands, don't run"},
         ),
-        "resume": {
-            "action": "store_true",
-            "help": "Continue a previous run: reuse finished results and clear old locks",
-        },
+        "resume": (
+            "-R",
+            {
+                "action": "store_true",
+                "help": "Continue a previous run: reuse finished results and clear old locks",
+            },
+        ),
         "force": {
             "action": "store_true",
             "help": "Start over and overwrite existing results",
@@ -981,10 +984,7 @@ def _add_args(parser: Any, args: list[str], required: list[str] | None) -> Any:
             "-D",
             {"action": "store_true", "help": "Don't auto-delete intermediate files"},
         ),
-        "always-follow": (
-            "-F",
-            {"action": "store_true", "help": "Always run 'follow' commands"},
-        ),
+        "always-follow": {"action": "store_true", "help": "Always run 'follow' commands"},
         "start-point": {"help": "Name of pipeline stage at which to begin"},
         "stop-before": {
             "help": "Name of pipeline stage at which to stop (exclusive, i.e. not run)"

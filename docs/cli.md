@@ -33,13 +33,13 @@ That's the basics. But you can customize things for more efficiency using a simp
 
 With that said, there are a few universal (Pypiper-added) options that are frequently (but not necessarily always) honored by pypiper pipelines. These default pypiper arguments are detailed below:
 
-  - `--resume`
+  - `-R, --resume`
     Continue a previous run. Pypiper reuses every result that is already finished and clears the lock files a failed run left behind, so the failed command runs again and the pipeline goes on from there. See [Running a pipeline again](running-again.md).
 
   - `--force`
     Start over. Pypiper runs every command and overwrites existing results. It has no short letter, so results cannot be overwritten by a one-key slip.
 
-  - `-F, --always-follow`
+  - `--always-follow`
     Always run follow-functions. By default, follow-functions are only run if their corresponding `run` command was run; with this option all follow functions run. This is useful for regenerating QC data on existing output. For more details, see [the follow argument](advanced-run-method.md).
 
   - `-D, --dirty`
@@ -60,10 +60,10 @@ For example, `parser.add_pypiper_args(parser, groups=['pypiper', 'common'])` wil
 
 Individual arguments that are understood and used by pypiper:
 
-- `--resume`: continue a previous run. Reuses finished results and clears old locks.
+- `-R, --resume`: continue a previous run. Reuses finished results and clears old locks.
 - `--force`: start over and overwrite existing results.
 - `-D, --dirty`: Disables automatic cleaning of temporary files, so all intermediate files will still exist after a pipeline run (either successful or failed). Useful for debugging a pipeline even if it succeeds.
-- `-F, --always-follow`: Runs all `follow-functions`, regardless of whether the accompanying command is run.
+- `--always-follow`: Runs all `follow-functions`, regardless of whether the accompanying command is run.
 - `-T, --testmode`: A dry run. Pypiper prints each command and writes it to the log, but runs nothing, and it skips follow functions. It does not change the pipeline's status flag, does not report `Time` or `Success`, and does not delete intermediate files. Results your pipeline reports itself with `report_result()` are still written.
 - `-C, --config`: Pypiper pipeline config yaml file.
 
