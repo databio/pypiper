@@ -1290,7 +1290,7 @@ class NGSTk:
     ) -> None:
         """
         Heavy inspiration from here:
-        https://github.com/dbrg77/ATAC/blob/master/ATAC_seq_read_length_curve_fitting.ipynb
+        https://github.com/dbrg77/scATAC_snakemake/blob/master/old_obsolete/ATAC_seq_read_length_curve_fitting.ipynb
         """
         try:
             import matplotlib

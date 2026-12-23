@@ -8,7 +8,7 @@ Most pipeline frameworks ask you to describe your pipeline as a graph of tasks, 
 
 We parallelize by *sample* instead. One job runs the whole pipeline for one sample, and [looper](https://pep.databio.org/looper/) submits one job for each sample. With a hundred samples you already have a hundred things running at once, so running tasks side by side within a sample gains little. The cores you would give to a second task are usually better spent on another sample.
 
-What you get in return is a pipeline that is easy to write, read, change and debug. There is one order of events, the log reads in that order, and a restart picks up at the step that failed. For pipelines that are still changing, which is most of them, this is worth more than the time a task graph would save. There is more on this in our post on [parallelism in bioinformatics](http://databio.org/posts/paralellism_in_bioinformatics.html).
+What you get in return is a pipeline that is easy to write, read, change and debug. There is one order of events, the log reads in that order, and a restart picks up at the step that failed. For pipelines that are still changing, which is most of them, this is worth more than the time a task graph would save. There is more on this in our post on [parallelism in bioinformatics](https://databio.org/posts/2017-08-21-paralellism_in_bioinformatics/).
 
 Many tools are also parallel on the inside. If a command takes a threads option, pass it `pm.cores`. That is the simplest way to use more than one core.
 

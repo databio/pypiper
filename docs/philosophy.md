@@ -36,7 +36,7 @@ there are a few things Pypiper deliberately doesn't do:
   are still under active development (which is most pipelines in bioinformatics). For
   developmental pipelines, the complexity introduced by task dependencies is not
   worth the minimal benefit -- read this [post on parallelism in
-  bioinformatics](http://databio.org/posts/paralellism_in_bioinformatics.html)
+  bioinformatics](https://databio.org/posts/2017-08-21-paralellism_in_bioinformatics/)
   for an explanation.
 
 - Cluster submission. Pypiper pipelines are scripts. You can run them on
