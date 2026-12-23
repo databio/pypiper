@@ -9,7 +9,7 @@ The pipeline just runs. You need no option.
 ## 2. A previous run, and you want to continue: `--resume`
 
 ```console
-python my_pipeline.py --resume
+python my_pipeline.py --resume   # or -R
 ```
 
 Pypiper reuses every finished result: a command whose target file exists is skipped. It also clears the lock files a failed run left behind, so the command that failed runs again and the pipeline goes on from there. Use this after a failure, or after adding steps to the end of a pipeline.
@@ -33,8 +33,8 @@ Found a previous run of pipeline 'my_pipeline' in 'out/':
   out/my_pipeline_DEFAULT_SAMPLE_NAME_failed.flag
   out/my_pipeline_profile.tsv
 Nothing was changed. Choose how to run again:
-  resume=True (CLI: --resume): continue the previous run, reuse finished results and clear old locks.
-  force=True (CLI: --force): start over and overwrite existing results.
+  resume=True (CLI: --resume or -R): continue the previous run. Use this after a failure or an interruption. Finished results are reused as they are and old locks are cleared.
+  force=True (CLI: --force): start over and overwrite existing results. Use this if settings, inputs or pipeline code changed since the previous run.
 ```
 
 The error is a `PreviousRunError`. `--resume` and `--force` cannot be used together.
@@ -47,9 +47,10 @@ If your pipestat configuration file keeps status flags in a different folder, py
 
 ## Details
 
-- **Interrupted jobs continue by themselves.** If a job is stopped by SIGINT or SIGTERM, for example when a cluster preempts it, pypiper leaves a recovery marker (`recover.<pipeline>`) in the output folder. The next run sees the marker and continues without `--resume`. The marker is used once.
+- **Interrupted jobs need `--resume` too.** A job stopped by Ctrl-C, by a cluster time limit or by preemption is a previous run like any other. Before 0.16 such a job continued by itself when started again; now you say so with `-R`.
+- **Preemptible queues and requeued jobs.** Put `-R` in the command you submit, from the first submission. `--resume` in a folder with no previous run just runs, so it is safe to leave on. Every restart of the job then continues from where it stopped, whether it was preempted, ran out of time, or the node died. The cost is that a changed setting no longer triggers the error: with `-R` always on, old results are reused, and `--force` is how you start over.
 - **A previous run that still says `running`.** A plain run stops with the error above. This is also what you see after a hard crash (the job was killed or the node went down), because the status was never updated. `--resume` and `--force` clear its lock files and log a warning. Make sure the other run is not still alive first, or the two runs will write the same files.
 - **`--start-point` implies `--resume`.** A run that starts at a named stage continues earlier work by nature. `--stop-before` and `--stop-after` do not imply it.
 - **Test mode (`-T`) skips the check.** A dry run changes no results and no status, so it is always allowed. It shows what `--resume` would do; add `--force` to see what a fresh start would run.
-- **From Python**, pass `resume=True` or `force=True` to `PipelineManager`.
+- **From Python**, pass `resume=True` or `force=True` to `PipelineManager`. Each is on if either the constructor or the command line turns it on.
 - **With looper**, the pipeline interface decides when to pass `--resume` or `--force` to the pipeline.

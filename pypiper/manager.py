@@ -132,6 +132,7 @@ class PipelineManager(object):
         force: Start over: rerun every command and overwrite existing results.
             Cannot be combined with resume.
         always_follow: Always run follow functions even if command was skipped.
+        testmode: Dry run: print each command but run nothing.
         cores: Number of processors. Default: 1.
         mem: Memory limit with unit suffix [K|M|G|T]. Default: "1000M".
         config_file: Path to pipeline YAML configuration file.
@@ -165,6 +166,7 @@ class PipelineManager(object):
         resume: bool = False,
         force: bool = False,
         always_follow: bool = False,
+        testmode: bool = False,
         cores: int = 1,
         mem: str = "1000M",
         config_file: str | None = None,
@@ -182,23 +184,35 @@ class PipelineManager(object):
         pipestat_kwargs: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> None:
+        # A keyword pypiper does not know would be dropped without a word, and
+        # the pipeline would then run differently from what was asked.
+        unknown = sorted(set(kwargs) - set(CHECKPOINT_SPECIFICATIONS))
+        if unknown:
+            raise TypeError(
+                "PipelineManager got unknown argument(s): {}".format(", ".join(unknown))
+            )
+
         # Params defines the set of options that could be updated via
         # command line args to a pipeline run, that can be forwarded
         # to Pypiper. If any pypiper arguments are passed
         # (via add_pypiper_args()), these will override the constructor
-        # defaults for these arguments.
-
-        # Establish default params
-        params = {
+        # values for these arguments. The on/off switches are the exception:
+        # each is on if either the constructor or the command line turns it on.
+        switches = {
             "dirty": dirty,
             "resume": resume,
             "force": force,
             "always_follow": always_follow,
+            "testmode": testmode,
+        }
+
+        # Establish default params
+        params = {
+            **switches,
             "config_file": config_file,
             "output_parent": output_parent,
             "cores": cores,
             "mem": mem,
-            "testmode": False,
         }
 
         # Transform the command-line namespace into a Mapping.
@@ -228,6 +242,8 @@ class PipelineManager(object):
         # Update this manager's parameters with non-checkpoint-related
         # command-line parameterization.
         params.update(args_dict)
+        for switch, value in switches.items():
+            params[switch] = bool(value) or bool(params.get(switch))
 
         # If no starting point was specified, assume that the pipeline's
         # execution is to begin right away and set the internal flag so that
@@ -264,9 +280,7 @@ class PipelineManager(object):
         # Running again in a folder that holds this pipeline's previous run needs
         # an explicit choice. Check before anything is written. A dry run
         # (testmode) changes nothing, so it is always allowed.
-        self._dynamic_recover_marker = _pipeline_filepath(self, filename="recover." + self.name)
-        dynamic_recover = os.path.isfile(self._dynamic_recover_marker)
-        if not (self.resume or self.force or self.testmode or dynamic_recover):
+        if not (self.resume or self.force or self.testmode):
             psm_overrides = pipestat_kwargs or {}
             results_file = (
                 psm_overrides.get("results_file_path")
@@ -318,9 +332,6 @@ class PipelineManager(object):
         import logging
 
         os.makedirs(self.outfolder, exist_ok=True)
-        if dynamic_recover and not self.testmode:
-            # The marker is now spent; a later bare run must choose again.
-            os.remove(self._dynamic_recover_marker)
         self._file_handler = logging.FileHandler(self.pipeline_log_file)
         self._file_handler.setLevel(logging.DEBUG)
         self._logger.addHandler(self._file_handler)
@@ -507,8 +518,6 @@ class PipelineManager(object):
 
         self.start_pipeline(args, multi)
 
-        if dynamic_recover:
-            self.info("Found dynamic recovery marker; continuing the interrupted run.")
         if self.overwrite_locks and previous_status == RUN_FLAG:
             self.warning(
                 "The previous run's status is 'running'. Its lock files will be cleared. "
@@ -1122,6 +1131,10 @@ class PipelineManager(object):
                         if self.overwrite_locks:
                             self.info("Overwriting target...")
                             proceed_through_locks = True
+                            # This lock is taken over; its recover file must not
+                            # outlive it and excuse a later, live lock.
+                            if os.path.isfile(recover_file):
+                                os.remove(recover_file)
                         elif os.path.isfile(recover_file):
                             self.info(
                                 "Found dynamic recovery file ({}); overwriting target...".format(
@@ -2200,6 +2213,9 @@ class PipelineManager(object):
         # Create/update timestamp for checkpoint, but base return value on
         # whether the action was a simple update or a novel creation.
         already_exists = os.path.isfile(fpath)
+        if self.testmode:
+            # A dry run did not do the stage, so it must not mark it done.
+            return already_exists
         open(fpath, "w").close()
         action = "Updated" if already_exists else "Created"
         self.info("{} checkpoint file: '{}'".format(action, fpath))
@@ -2271,13 +2287,6 @@ class PipelineManager(object):
         if dynamic_recover:
             # job was terminated, not failed due to a bad process.
             # flag this run as recoverable.
-            if len(self.locks) < 1:
-                # If there is no process locked, then recovery will be automatic.
-                self.info("No locked process. Dynamic recovery will be automatic.")
-            # Mark the whole run as interrupted, so the next run of this
-            # pipeline continues without needing resume.
-            if not self.testmode:
-                self._create_file(self._dynamic_recover_marker)
             # make a copy of self.locks to iterate over since we'll be clearing them as we go
             # set a recovery flag for each lock.
             for lock_file in self.locks[:]:
@@ -2430,6 +2439,9 @@ class PipelineManager(object):
 
     def _generic_signal_handler(self, signal_type: str) -> None:
         """Handle both SIGTERM and SIGINT signals."""
+        if self._has_exit_status:
+            # The pipeline already finished; a late signal must not mark it failed.
+            sys.exit(1)
         self.info("</pre>")
         message = "Got " + signal_type + ". Failing gracefully..."
         self.timestamp(message)

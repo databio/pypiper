@@ -50,9 +50,11 @@ class PreviousRunError(PipelineError):
             "Found a previous run of pipeline '{name}' in '{outfolder}':\n"
             "{found}\n"
             "Nothing was changed. Choose how to run again:\n"
-            "  resume=True (CLI: --resume): continue the previous run, reuse finished "
-            "results and clear old locks.\n"
-            "  force=True (CLI: --force): start over and overwrite existing results.".format(
+            "  resume=True (CLI: --resume or -R): continue the previous run. Use this after "
+            "a failure or an interruption. Finished results are reused as they are and old "
+            "locks are cleared.\n"
+            "  force=True (CLI: --force): start over and overwrite existing results. Use this "
+            "if settings, inputs or pipeline code changed since the previous run.".format(
                 name=pipeline_name,
                 outfolder=outfolder,
                 found="\n".join("  " + f for f in found),

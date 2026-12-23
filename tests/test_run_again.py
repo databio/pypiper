@@ -128,7 +128,7 @@ def test_start_point_implies_resume(tmp_path):
     assert pm.resume
 
 
-def test_interrupted_run_continues_without_resume(tmp_path):
+def test_interrupted_run_needs_resume(tmp_path):
     out = str(tmp_path)
     pm = _manager(out)
     _step(pm, out, "one")
@@ -139,15 +139,38 @@ def test_interrupted_run_continues_without_resume(tmp_path):
     with pytest.raises(KeyboardInterrupt):
         pm._signal_term_handler(None, None)
 
-    pm = _manager(out)
+    with pytest.raises(PreviousRunError):
+        _manager(out)
+
+    pm = _manager(out, cli=["-R"])
     _step(pm, out, "one")
     _step(pm, out, "two")
     pm.stop_pipeline()
 
     assert _count(os.path.join(out, "one.count")) == 1
     assert _count(os.path.join(out, "two.count")) == 1
-    assert not os.path.exists(lock)
+    # Nothing is left that could excuse a later, live lock.
+    assert not [f for f in os.listdir(out) if f.startswith(("lock.", "recover."))]
 
-    # The interruption excused one restart only.
-    with pytest.raises(PreviousRunError):
-        _manager(out)
+
+def test_resume_with_no_previous_run_just_runs(tmp_path):
+    out = str(tmp_path)
+    pm = _manager(out, cli=["--resume"])
+    _step(pm, out, "one")
+    pm.stop_pipeline()
+    assert _count(os.path.join(out, "one.count")) == 1
+
+
+def test_constructor_switch_survives_unset_cli_flag(tmp_path):
+    out = str(tmp_path)
+    _completed_run(out)
+    pm = _manager(out, cli=[], force=True)
+    assert pm.force
+    _step(pm, out, "one")
+    pm.stop_pipeline()
+    assert _count(os.path.join(out, "one.count")) == 2
+
+
+def test_unknown_constructor_argument_raises(tmp_path):
+    with pytest.raises(TypeError):
+        _manager(str(tmp_path), new_start=True)
