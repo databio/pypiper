@@ -21,6 +21,7 @@
 - Test mode no longer writes checkpoint files, which made a later real run skip those stages.
 - A lock's recovery file is removed when `--resume` or `--force` takes the lock over. A leftover file could make a later run treat a live lock as dead.
 - A SIGTERM or SIGINT that arrives after the pipeline has completed no longer marks it as failed.
+- `--resume` on a run that finished no longer stops at the first command whose target was deleted by `clean_add` when that run finished, such as a BAM index that PEPATAC's `--lite` removes. Pypiper lists the deleted files in `<pipeline>_cleaned.tsv` and counts the commands that made them as done. `--force` clears the list.
 - `PipelineManager._kill_child_process()` no longer fails with `UnboundLocalError` when it has no process name to report.
 - Test mode (`-T`) no longer runs follow functions. A dry run makes no files, so a follow function that read its command's output, such as `NGSTk.check_fastq()`, crashed the dry run.
 - `NGSTk.plot_atacseq_insert_sizes()` works with current matplotlib and SciPy; it used functions both have removed. The areas it writes for the 2nd, 3rd and 4th nucleosome now use each peak's own weight, not the weight of the 1st.

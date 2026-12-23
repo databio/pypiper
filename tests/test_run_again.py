@@ -174,3 +174,43 @@ def test_constructor_switch_survives_unset_cli_flag(tmp_path):
 def test_unknown_constructor_argument_raises(tmp_path):
     with pytest.raises(TypeError):
         _manager(str(tmp_path), new_start=True)
+
+
+def _cleaned_run(out: str) -> None:
+    """Leave a finished run whose step one target was deleted by clean_add."""
+    pm = _manager(out)
+    _step(pm, out, "one")
+    pm.clean_add(os.path.join(out, "one.txt"))
+    pm.stop_pipeline()
+    assert not os.path.exists(os.path.join(out, "one.txt")), "clean_add should have deleted it"
+
+
+def test_resume_counts_a_cleaned_target_as_done(tmp_path):
+    # Files registered with clean_add are deleted when a run succeeds and
+    # cannot be restored. A resumed run must not run the step that made one
+    # again, because its inputs may be gone too. PEPATAC's --lite runs hit
+    # this: -R on a finished run failed indexing a BAM that --lite deleted.
+    out = str(tmp_path)
+    _cleaned_run(out)
+    assert "one.txt" in open(os.path.join(out, NAME + "_cleaned.tsv")).read()
+
+    pm = _manager(out, cli=["-R"])
+    _step(pm, out, "one")
+    _step(pm, out, "two")
+    pm.stop_pipeline()
+
+    assert _count(os.path.join(out, "one.count")) == 1
+    assert _count(os.path.join(out, "two.count")) == 1
+
+
+def test_force_runs_a_cleaned_step_again(tmp_path):
+    out = str(tmp_path)
+    _cleaned_run(out)
+
+    pm = _manager(out, cli=["--force"])
+    assert not os.path.exists(os.path.join(out, NAME + "_cleaned.tsv"))
+    _step(pm, out, "one")
+    pm.stop_pipeline()
+
+    assert _count(os.path.join(out, "one.count")) == 2
+    assert os.path.isfile(os.path.join(out, "one.txt"))

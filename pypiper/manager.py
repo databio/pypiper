@@ -428,6 +428,11 @@ class PipelineManager(object):
         self.compress_list = []
         self.compressed_file = _pipeline_filepath(self, suffix="_compressed.tsv")
 
+        # The record lists the files pypiper deleted when earlier runs
+        # succeeded (see clean_add). A deleted file cannot be restored, so a
+        # resumed run counts the steps that made them as done.
+        self.cleaned_file = _pipeline_filepath(self, suffix="_cleaned.tsv")
+
         # Register handler functions to deal with interrupt and termination signals;
         # If received, we would then clean up properly (set pipeline status to FAIL, etc).
         # signal.signal() only works in the main thread; skip if called from a
@@ -784,6 +789,24 @@ class PipelineManager(object):
         self.info("\n----------------------------------------\n")
         self.status = "running"
         self._record_status("running")
+
+        # Files that an earlier successful run deleted (clean_add) are listed
+        # in a record. A resumed run counts the steps that made them as done,
+        # so it does not rerun a step whose inputs were deleted too. Starting
+        # over forgets them: the forced run makes and deletes them again.
+        if self.force and os.path.exists(self.cleaned_file):
+            os.remove(self.cleaned_file)
+        if self.resume:
+            cleaned = self._read_cleaned_record()
+            if cleaned:
+                self.info(
+                    "\nAn earlier run finished and deleted {} intermediate "
+                    "file(s). Steps that made them count as done; a new step "
+                    "that needs one will fail. To make them again, start over "
+                    "with force=True (CLI: --force). Deleted:".format(len(cleaned))
+                )
+                for path, when in sorted(cleaned.items()):
+                    self.info("  {} ({})".format(os.path.relpath(path, self.outfolder), when))
 
         # Record the start in PIPE_profile and PIPE_commands output files so we
         # can trace which run they belong to
@@ -2702,6 +2725,47 @@ class PipelineManager(object):
             return
         self.compress_list.append(regex)
 
+    def _record_cleaned(self, path: str) -> None:
+        """Note that a file was deleted because the pipeline succeeded.
+
+        Mirrors the record of compressed files, so a resumed run knows the
+        step that made it is done. A failure to write the record never stops
+        a run: the step then runs again on resume, as it did before.
+
+        Args:
+            path: Path of the file that was just deleted.
+        """
+        try:
+            new = not os.path.isfile(self.cleaned_file)
+            with open(self.cleaned_file, "a") as f:
+                if new:
+                    f.write("file\tdate\n")
+                f.write(
+                    "{}\t{}\n".format(
+                        os.path.relpath(os.path.abspath(path), self.outfolder),
+                        time.strftime("%Y-%m-%d %H:%M:%S"),
+                    )
+                )
+        except Exception as e:
+            self.debug("Could not record cleaned file {}: {}".format(path, e))
+
+    def _read_cleaned_record(self) -> dict[str, str]:
+        """Return the files pypiper deleted when earlier runs succeeded.
+
+        Returns:
+            Absolute path mapped to the date it was deleted.
+        """
+        try:
+            with open(self.cleaned_file) as f:
+                rows = [line.rstrip("\n").split("\t") for line in f]
+        except FileNotFoundError:
+            return {}
+        return {
+            os.path.abspath(os.path.join(self.outfolder, row[0])): row[1]
+            for row in rows[1:]
+            if len(row) == 2
+        }
+
     def _read_compressed_record(self) -> dict[str, str]:
         """Return the files pypiper compressed in earlier runs.
 
@@ -2727,7 +2791,9 @@ class PipelineManager(object):
 
         A missing target that is in the record of compressed files is
         decompressed here, so the step is skipped and later steps find the
-        plain file. A `.gz` file that is not in the record is ignored.
+        plain file. A `.gz` file that is not in the record is ignored. A
+        missing target that an earlier successful run deleted (clean_add)
+        also counts as made, since its inputs may be gone as well.
 
         Raises:
             subprocess.CalledProcessError: If the file cannot be decompressed.
@@ -2735,6 +2801,12 @@ class PipelineManager(object):
         if os.path.exists(path):
             return True
         abspath = os.path.abspath(path)
+        if abspath in self._read_cleaned_record():
+            self.info(
+                "Target was deleted when an earlier run finished: `{}`. Skipping this step. "
+                "To make it again, start over with force=True (CLI: --force).".format(path)
+            )
+            return True
         if not os.path.isfile(abspath + ".gz") or abspath not in self._read_compressed_record():
             return False
         if not self.testmode:
@@ -2765,6 +2837,7 @@ class PipelineManager(object):
             os.path.abspath(f)
             for f in (
                 self.compressed_file,
+                self.cleaned_file,
                 self.pipeline_log_file,
                 self.pipeline_profile_file,
                 self.pipeline_stats_file,
@@ -2857,6 +2930,7 @@ class PipelineManager(object):
                         if os.path.isfile(file):
                             self.debug("`rm {}`".format(file))
                             os.remove(os.path.join(file))
+                            self._record_cleaned(file)
                         elif os.path.isdir(file):
                             self.debug("`rmdir {}`".format(file))
                             os.rmdir(os.path.join(file))
@@ -2888,6 +2962,7 @@ class PipelineManager(object):
                             if os.path.isfile(file):
                                 self.debug("`rm {}`".format(file))
                                 os.remove(os.path.join(file))
+                                self._record_cleaned(file)
                             elif os.path.isdir(file):
                                 self.debug("`rmdir {}`".format(file))
                                 os.rmdir(os.path.join(file))
