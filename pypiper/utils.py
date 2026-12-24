@@ -1,4 +1,4 @@
-"""Shared utilities"""
+"""Shared utilities."""
 
 import os
 import re
@@ -270,7 +270,7 @@ def check_all_commands(
         return True
     if handle is None:
 
-        def handle(res):
+        def handle(res: Any) -> None:
             if isinstance(res, Exception):
                 raise res
             print("Command check result: {}".format(res))
@@ -332,7 +332,7 @@ def determine_uncallable(
             )
         if accumulate:
 
-            def finalize(cmd):
+            def finalize(cmd: str) -> str:
                 for p, t in transformations:
                     if p(cmd):
                         cmd = t(cmd)
@@ -345,7 +345,7 @@ def determine_uncallable(
                     "effects may lead to nondeterministic behavior."
                 )
 
-            def finalize(cmd):
+            def finalize(cmd: str) -> str:
                 print("Transformations: {}".format(transformations))
                 for p, t in transformations:
                     if p(cmd):
@@ -354,7 +354,7 @@ def determine_uncallable(
 
     else:
 
-        def finalize(cmd):
+        def finalize(cmd: str) -> str:
             return cmd
 
     return [
@@ -481,6 +481,36 @@ def _clear_flags(pm: Any, flag_names: str | list[str] | None = None) -> list[str
             print("Removed existing flag: '{}'".format(path_flag_file))
             removed.append(f)
     return removed
+
+
+def _find_previous_run(
+    flag_dir: str,
+    flag_pipeline_name: str,
+    record_identifier: str,
+    profile_file: str,
+) -> list[str]:
+    """Look for files left by a previous run of one pipeline.
+
+    Only the pipeline's own files count: its status flag and its profile
+    file. Other files in the folder are ignored, because several pipelines
+    often share one output folder.
+
+    Args:
+        flag_dir: Folder that holds the pipeline's status flag files.
+        flag_pipeline_name: Pipeline name used in the flag file names.
+        record_identifier: Record (sample) name used in the flag file names.
+        profile_file: Path to the pipeline's profile file.
+
+    Returns:
+        Paths of the files found; empty if there is no previous run.
+    """
+    candidates = [
+        os.path.join(
+            flag_dir, "{}_{}_{}".format(flag_pipeline_name, record_identifier, _flag_name(f))
+        )
+        for f in FLAGS
+    ] + [profile_file]
+    return [path for path in candidates if os.path.isfile(path)]
 
 
 def _flag_name(status: str) -> str:
@@ -848,7 +878,7 @@ def _determine_args(
 
     # Define the argument groups.
     args_by_group = {
-        "pypiper": ["recover", "new-start", "dirty", "force-follow", "testmode"]
+        "pypiper": ["resume", "force", "dirty", "always-follow", "testmode"]
         + [*LOGGING_CLI_OPTDATA],
         "config": ["config"],
         "checkpoint": ["start-point", "stop-before", "stop-after"],
@@ -939,28 +969,22 @@ def _add_args(parser: Any, args: list[str], required: list[str] | None) -> Any:
             "-T",
             {"action": "store_true", "help": "Only print commands, don't run"},
         ),
-        "recover": (
+        "resume": (
             "-R",
             {
                 "action": "store_true",
-                "help": "Overwrite locks to recover from previous failed run",
+                "help": "Continue a previous run: reuse finished results and clear old locks",
             },
         ),
-        "new-start": (
-            "-N",
-            {
-                "action": "store_true",
-                "help": "Overwrite all results to start a fresh run",
-            },
-        ),
+        "force": {
+            "action": "store_true",
+            "help": "Start over and overwrite existing results",
+        },
         "dirty": (
             "-D",
             {"action": "store_true", "help": "Don't auto-delete intermediate files"},
         ),
-        "force-follow": (
-            "-F",
-            {"action": "store_true", "help": "Always run 'follow' commands"},
-        ),
+        "always-follow": {"action": "store_true", "help": "Always run 'follow' commands"},
         "start-point": {"help": "Name of pipeline stage at which to begin"},
         "stop-before": {
             "help": "Name of pipeline stage at which to stop (exclusive, i.e. not run)"

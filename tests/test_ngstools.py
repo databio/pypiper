@@ -111,21 +111,22 @@ class TestNGSTkWithNGSTools:
         assert tk.tools.samtools == "samtools"
 
 
-def test_calc_frip_runs_whole_command():
-    """calc_frip passes the full command, not only its first word (#139)."""
+def test_count_reads_in_peaks_builds_command_for_each_tool():
+    """Both tools count reads with -c -L, so the count ignores BED columns (#85)."""
+    import pytest
+
     tk = NGSTk()
-    tk.tools.samtools = "echo"
     assert (
-        tk.calc_frip("reads.bam", "peaks.bed", threads=2) == "view -@ 2 -c -L peaks.bed reads.bam"
+        tk.count_reads_in_peaks("reads.bam", "peaks.bed", threads=2)
+        == "samtools view -@ 2 -c -L peaks.bed reads.bam"
     )
-
-
-def test_calculate_frip_counts_reads_whatever_the_bed_columns():
-    """The count must not depend on how many columns the peak file has (#85)."""
-    tk = NGSTk()
     tk.tools.sambamba = "sambamba"
-    cmd = tk.calculate_frip("reads.bam", "peaks.bed", "frip.txt", cpus=2)
-    assert cmd == "sambamba view -t 2 -c -L peaks.bed reads.bam > frip.txt"
+    assert (
+        tk.count_reads_in_peaks("reads.bam", "peaks.bed", threads=2, tool="sambamba")
+        == "sambamba view -t 2 -c -L peaks.bed reads.bam"
+    )
+    with pytest.raises(ValueError):
+        tk.count_reads_in_peaks("reads.bam", "peaks.bed", tool="bedtools")
 
 
 def test_macs2_genome_size_accepts_names_and_numbers():
@@ -139,3 +140,16 @@ def test_macs2_genome_size_accepts_names_and_numbers():
     assert " -g mm " in tk.macs2_call_peaks_atacseq("t.bam", "out", "s1", "mm")
     with pytest.raises(ValueError, match="mm39"):
         tk.macs2_call_peaks("t.bam", "out", "s1", "mm39")
+
+
+def test_counting_functions_return_integers(tmp_path):
+    """Counts come back as int, so callers can do arithmetic on them (#43)."""
+    fastq = tmp_path / "reads.fastq"
+    fastq.write_text("@r1\nACGT\n+\nIIII\n@r2\nACGT\n+\nIIII\n")
+    tk = NGSTk()
+    assert tk.count_lines(str(fastq)) == 8
+    assert isinstance(tk.count_lines(str(fastq)), int)
+    assert tk.count_reads(str(fastq), paired_end=False) == 2
+    assert isinstance(tk.count_reads(str(fastq), paired_end=False), int)
+    assert tk.count_reads(str(fastq), paired_end=True) == 4
+    assert tk.count_reads(str(tmp_path / "reads.txt"), paired_end=False) == -1

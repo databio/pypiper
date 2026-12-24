@@ -36,10 +36,10 @@ class TestSubprocessError:
 class TestMissingCheckpointError:
     """MissingCheckpointError message includes actionable hints."""
 
-    def test_contains_new_start_hint(self):
+    def test_contains_force_hint(self):
         e = MissingCheckpointError("align", "/out/align.checkpoint")
         msg = str(e)
-        assert "new_start" in msg
+        assert "--force" in msg
 
     def test_contains_checkpoint_name(self):
         e = MissingCheckpointError("align", "/out/align.checkpoint")

@@ -148,7 +148,7 @@ class NGSTk:
                 raise
 
     def make_sure_path_exists(self, path: str) -> None:
-        """Alias for make_dir"""
+        """Alias for make_dir."""
         self.make_dir(path)
 
     # Borrowed from looper
@@ -190,24 +190,6 @@ class NGSTk:
         cmd += " OUTPUT=" + out_file
         cmd += " METRICS_FILE=" + metrics_file
         cmd += " REMOVE_DUPLICATES=" + remove_duplicates
-        return cmd
-
-    def bam2fastq(
-        self,
-        input_bam: str,
-        output_fastq: str,
-        output_fastq2: str | None = None,
-        unpaired_fastq: str | None = None,
-    ) -> str:
-        """Build command to convert BAM to FASTQ via Picard SamToFastq."""
-        self._ensure_folders(output_fastq, output_fastq2, unpaired_fastq)
-        cmd = self.tools.java + " -Xmx" + self.pm.javamem
-        cmd += " -jar " + self.tools.picard + " SamToFastq"
-        cmd += " INPUT={0}".format(input_bam)
-        cmd += " FASTQ={0}".format(output_fastq)
-        if output_fastq2 is not None and unpaired_fastq is not None:
-            cmd += " SECOND_END_FASTQ={0}".format(output_fastq2)
-            cmd += " UNPAIRED_FASTQ={0}".format(unpaired_fastq)
         return cmd
 
     def bam_to_fastq(self, bam_file: str, out_fastq_pre: str, paired_end: bool) -> str:
@@ -544,7 +526,11 @@ class NGSTk:
         # This is AFTER merge, so if there are multiple files it means the
         # files were split into read1/read2; therefore I must divide by number
         # of files for final reads.
-        def temp_func(input_files=input_files, output_files=output_files, paired_end=paired_end):
+        def temp_func(
+            input_files: str | list[str] = input_files,
+            output_files: str | list[str] = output_files,
+            paired_end: bool = paired_end,
+        ) -> int:
             if not isinstance(input_files, list):
                 input_files = [input_files]
             if not isinstance(output_files, list):
@@ -601,7 +587,7 @@ class NGSTk:
             Callable for use as pm.run() follow function.
         """
 
-        def temp_func():
+        def temp_func() -> None:
             print("Evaluating read trimming")
 
             if paired_end and not trimmed_fastq_R2:
@@ -703,15 +689,15 @@ class NGSTk:
         else:
             return cmd
 
-    def count_lines(self, file_name: str) -> str:
+    def count_lines(self, file_name: str) -> int:
         """Count lines in a file using wc -l."""
         x = subprocess.check_output(
             "wc -l " + file_name + " | sed -E 's/^[[:space:]]+//' | cut -f1 -d' '",
             shell=True,
         )
-        return x.decode().strip()
+        return int(x.decode().strip())
 
-    def count_lines_zip(self, file_name: str) -> str:
+    def count_lines_zip(self, file_name: str) -> int:
         """Count lines in a gzipped file using zcat | wc -l."""
         x = subprocess.check_output(
             self.ziptool
@@ -720,7 +706,7 @@ class NGSTk:
             + " | wc -l | sed -E 's/^[[:space:]]+//' | cut -f1 -d' '",
             shell=True,
         )
-        return x.decode().strip()
+        return int(x.decode().strip())
 
     def get_chrs_from_bam(self, file_name: str) -> list[str]:
         """Extract chromosome names from a BAM file header via samtools."""
@@ -802,28 +788,28 @@ class NGSTk:
 
         return int(r1) + int(r2)
 
-    def count_flag_reads(self, file_name: str, flag: int | str, paired_end: bool) -> str:
+    def count_flag_reads(self, file_name: str, flag: int | str, paired_end: bool) -> int:
         """Count reads with a specific SAM flag value."""
 
         param = " -c -f" + str(flag)
         if file_name.endswith("sam"):
             param += " -S"
-        return self.samtools_view(file_name, param=param)
+        return int(self.samtools_view(file_name, param=param))
 
     def count_multimapping_reads(self, file_name: str, paired_end: bool) -> int:
         """Count reads flagged as multimapping (SAM flag 256)."""
-        return int(self.count_flag_reads(file_name, 256, paired_end))
+        return self.count_flag_reads(file_name, 256, paired_end)
 
-    def count_uniquelymapping_reads(self, file_name: str, paired_end: bool) -> str:
+    def count_uniquelymapping_reads(self, file_name: str, paired_end: bool) -> int:
         """Count reads that mapped to a unique position (exclude flag 256)."""
         param = " -c -F256"
         if file_name.endswith("sam"):
             param += " -S"
-        return self.samtools_view(file_name, param=param)
+        return int(self.samtools_view(file_name, param=param))
 
     def count_fail_reads(self, file_name: str, paired_end: bool) -> int:
         """Count reads that failed platform/vendor quality checks (SAM flag 512)."""
-        return int(self.count_flag_reads(file_name, 512, paired_end))
+        return self.count_flag_reads(file_name, 512, paired_end)
 
     def samtools_view(self, file_name: str, param: str, postpend: str = "") -> str:
         """Run samtools view with given parameters and optional post-processing pipe."""
@@ -832,7 +818,7 @@ class NGSTk:
         # with python 3.6 we could use argument: "encoding='UTF-8'""
         return subprocess.check_output(cmd, shell=True).decode().strip()
 
-    def count_reads(self, file_name: str, paired_end: bool) -> str | int | float:
+    def count_reads(self, file_name: str, paired_end: bool) -> int:
         """Count reads in a BAM/SAM/FASTQ file.
 
         Paired-end reads count as 2. Assumes paired-end FASTQs are split
@@ -841,6 +827,9 @@ class NGSTk:
         Args:
             file_name: Path to BAM/SAM/FASTQ file.
             paired_end: Whether the file contains paired-end reads.
+
+        Returns:
+            The number of reads, or -1 if the file is not BAM, SAM or FASTQ.
         """
 
         _, ext = os.path.splitext(file_name)
@@ -851,7 +840,7 @@ class NGSTk:
 
         if is_sam_or_bam(file_name):
             param_text = "-c" if ext == ".bam" else "-c -S"
-            return self.samtools_view(file_name, param=param_text)
+            return int(self.samtools_view(file_name, param=param_text))
         else:
             num_lines = (
                 self.count_lines_zip(file_name)
@@ -859,21 +848,21 @@ class NGSTk:
                 else self.count_lines(file_name)
             )
             divisor = 2 if paired_end else 4
-            return int(num_lines) / divisor
+            return num_lines // divisor
 
-    def count_concordant(self, aligned_bam: str) -> str:
+    def count_concordant(self, aligned_bam: str) -> int:
         """Count reads aligned concordantly exactly once (YT:Z:CP flag)."""
         cmd = self.tools.samtools + " view " + aligned_bam + " | "
         cmd += "grep 'YT:Z:CP'" + " | uniq -u | wc -l | sed -E 's/^[[:space:]]+//'"
 
-        return subprocess.check_output(cmd, shell=True).decode().strip()
+        return int(subprocess.check_output(cmd, shell=True).decode().strip())
 
-    def count_mapped_reads(self, file_name: str, paired_end: bool) -> str | int:
+    def count_mapped_reads(self, file_name: str, paired_end: bool) -> int:
         """Count mapped reads in a BAM/SAM file (excludes unmapped, flag -F4)."""
         if file_name.endswith("bam"):
-            return self.samtools_view(file_name, param="-c -F4")
+            return int(self.samtools_view(file_name, param="-c -F4"))
         if file_name.endswith("sam"):
-            return self.samtools_view(file_name, param="-c -F4 -S")
+            return int(self.samtools_view(file_name, param="-c -F4 -S"))
         return -1
 
     def sam_conversions(self, sam_file: str, depth: bool = True) -> str:
@@ -1248,17 +1237,16 @@ class NGSTk:
         return cmd
 
     def run_spp(self, input_bam: str, output: str, plot: str, cpus: int) -> str:
-        """
-        Run the SPP read peak analysis tool.
+        """Run the SPP read peak analysis tool.
 
         Args:
-            input_bam (str): Path to reads file
-            output (str): Path to output file
-            plot (str): Path to plot file
-            cpus (int): Number of processors to use
+            input_bam: Path to reads file.
+            output: Path to output file.
+            plot: Path to plot file.
+            cpus: Number of processors to use.
 
         Returns:
-            str: Command with which to run SPP
+            Command with which to run SPP.
         """
         base = "{} {} -rf -savp".format(self.tools.Rscript, self.tools.spp)
         cmd = base + " -savp={} -s=0:5:500 -c={} -out={} -p={}".format(
@@ -1288,17 +1276,16 @@ class NGSTk:
         max_insert: int = 1500,
         smallest_insert: int = 30,
     ) -> None:
-        """
-        Heavy inspiration from here:
+        """Heavy inspiration from here:
         https://github.com/dbrg77/ATAC/blob/master/ATAC_seq_read_length_curve_fitting.ipynb
         """
         try:
             import matplotlib
-            import matplotlib.mlab as mlab
             import numpy as np
             import pysam
-            from scipy.integrate import simps
+            from scipy.integrate import simpson
             from scipy.optimize import curve_fit
+            from scipy.stats import norm
 
             matplotlib.use("Agg")
             import matplotlib.pyplot as plt
@@ -1313,10 +1300,10 @@ class NGSTk:
         except Exception:
             pass
 
-        def get_fragment_sizes(bam, max_insert=1500):
+        def get_fragment_sizes(bam: str, max_insert: int = 1500) -> Any:
             frag_sizes = list()
 
-            bam = pysam.Samfile(bam, "rb")
+            bam = pysam.AlignmentFile(bam, "rb")
 
             for i, read in enumerate(bam):
                 if read.tlen < max_insert:
@@ -1325,9 +1312,8 @@ class NGSTk:
 
             return np.array(frag_sizes)
 
-        def mixture_function(x, *p):
-            """
-            Mixture function to model four gaussian (nucleosomal)
+        def mixture_function(x: Any, *p: float) -> Any:
+            """Mixture function to model four gaussian (nucleosomal)
             and one exponential (nucleosome-free) distributions.
             """
             m1, s1, w1, m2, s2, w2, m3, s3, w3, m4, s4, w4, q, r = p
@@ -1335,17 +1321,15 @@ class NGSTk:
             nfr[:smallest_insert] = 0
 
             return (
-                mlab.normpdf(x, m1, s1) * w1
-                + mlab.normpdf(x, m2, s2) * w2
-                + mlab.normpdf(x, m3, s3) * w3
-                + mlab.normpdf(x, m4, s4) * w4
+                norm.pdf(x, m1, s1) * w1
+                + norm.pdf(x, m2, s2) * w2
+                + norm.pdf(x, m3, s3) * w3
+                + norm.pdf(x, m4, s4) * w4
                 + nfr
             )
 
-        def expo(x, q, r):
-            """
-            Exponential function.
-            """
+        def expo(x: Any, q: float, r: float) -> Any:
+            """Exponential function."""
             return q * np.exp(-r * x)
 
         # get fragment sizes
@@ -1393,13 +1377,13 @@ class NGSTk:
         plt.figure(figsize=(12, 12))
 
         # Plot distribution
-        plt.hist(frag_sizes, numBins, histtype="step", ec="k", normed=1, alpha=0.5)
+        plt.hist(frag_sizes, numBins, histtype="step", ec="k", density=True, alpha=0.5)
 
         # Plot nucleosomal fits
-        plt.plot(x, mlab.normpdf(x, m1, s1) * w1, "r-", lw=1.5, label="1st nucleosome")
-        plt.plot(x, mlab.normpdf(x, m2, s2) * w2, "g-", lw=1.5, label="2nd nucleosome")
-        plt.plot(x, mlab.normpdf(x, m3, s3) * w3, "b-", lw=1.5, label="3rd nucleosome")
-        plt.plot(x, mlab.normpdf(x, m4, s4) * w4, "c-", lw=1.5, label="4th nucleosome")
+        plt.plot(x, norm.pdf(x, m1, s1) * w1, "r-", lw=1.5, label="1st nucleosome")
+        plt.plot(x, norm.pdf(x, m2, s2) * w2, "g-", lw=1.5, label="2nd nucleosome")
+        plt.plot(x, norm.pdf(x, m3, s3) * w3, "b-", lw=1.5, label="3rd nucleosome")
+        plt.plot(x, norm.pdf(x, m4, s4) * w4, "c-", lw=1.5, label="4th nucleosome")
 
         # Plot nucleosome-free fit
         nfr = expo(x, 2.9e-02, 2.8e-02)
@@ -1418,26 +1402,26 @@ class NGSTk:
         # Integrate curves and get areas under curve
         areas = [
             ["fraction", "area under curve", "max density"],
-            ["Nucleosome-free fragments", simps(nfr), max(nfr)],
+            ["Nucleosome-free fragments", simpson(nfr), max(nfr)],
             [
                 "1st nucleosome",
-                simps(mlab.normpdf(x, m1, s1) * w1),
-                max(mlab.normpdf(x, m1, s1) * w1),
+                simpson(norm.pdf(x, m1, s1) * w1),
+                max(norm.pdf(x, m1, s1) * w1),
             ],
             [
                 "2nd nucleosome",
-                simps(mlab.normpdf(x, m2, s2) * w1),
-                max(mlab.normpdf(x, m2, s2) * w2),
+                simpson(norm.pdf(x, m2, s2) * w2),
+                max(norm.pdf(x, m2, s2) * w2),
             ],
             [
                 "3rd nucleosome",
-                simps(mlab.normpdf(x, m3, s3) * w1),
-                max(mlab.normpdf(x, m3, s3) * w3),
+                simpson(norm.pdf(x, m3, s3) * w3),
+                max(norm.pdf(x, m3, s3) * w3),
             ],
             [
                 "4th nucleosome",
-                simps(mlab.normpdf(x, m4, s4) * w1),
-                max(mlab.normpdf(x, m4, s4) * w4),
+                simpson(norm.pdf(x, m4, s4) * w4),
+                max(norm.pdf(x, m4, s4) * w4),
             ],
         ]
 
@@ -1461,20 +1445,19 @@ class NGSTk:
         normalize: bool = False,
         norm_factor: int = 1000,
     ) -> list[str]:
-        """
-        Convert a BAM file to a bigWig file.
+        """Convert a BAM file to a bigWig file.
 
         Args:
-            input_bam (str): path to BAM file to convert
-            output_bigwig (str): path to which to write file in bigwig format
-            genome_sizes (str): path to file with chromosome size information
-            genome (str): name of genomic assembly
-            tagmented (bool): flag related to read-generating protocol
-            normalize (bool): whether to normalize coverage
-            norm_factor (int): number of bases to use for normalization
+            input_bam: Path to BAM file to convert.
+            output_bigwig: Path to which to write file in bigwig format.
+            genome_sizes: Path to file with chromosome size information.
+            genome: Name of genomic assembly.
+            tagmented: Flag related to read-generating protocol.
+            normalize: Whether to normalize coverage.
+            norm_factor: Number of bases to use for normalization.
 
         Returns:
-            list[str]: sequence of commands to execute
+            Sequence of commands to execute.
         """
         # TODO:
         # addjust fragment length dependent on read size and real fragment size
@@ -1591,50 +1574,38 @@ class NGSTk:
         )
         return cmd
 
-    def calc_frip(self, input_bam: str, input_bed: str, threads: int = 4) -> str:
-        """
-        Count the reads in peaks.
+    def count_reads_in_peaks(
+        self, input_bam: str, input_bed: str, threads: int = 4, tool: str = "samtools"
+    ) -> str:
+        """Build a command that counts the reads that overlap a set of peaks.
 
-        A file of with a pool of sequencing reads and a file with peak call
-        regions define the operation that will be performed. Thread count
-        for samtools can be specified as well.
+        The command prints one number: the count of reads in peaks. Each read
+        is counted once. To get the fraction of reads in peaks (FRiP), divide
+        by the total number of aligned reads.
 
-        Args:
-            input_bam: sequencing reads file
-            input_bed: file with called peak regions
-            threads (int): number of threads samtools may use
-
-        Returns:
-            str: number of reads in peaks defined in given peaks file, as
-                printed by samtools (a count, not a fraction)
-        """
-        cmd = self.simple_frip(input_bam, input_bed, threads)
-        return subprocess.check_output(cmd, shell=True).decode().strip()
-
-    def simple_frip(self, input_bam: str, input_bed: str, threads: int = 4) -> str:
-        cmd = "{} view".format(self.tools.samtools)
-        cmd += " -@ {} -c -L {}".format(threads, input_bed)
-        cmd += " " + input_bam
-        return cmd
-
-    def calculate_frip(self, input_bam: str, input_bed: str, output: str, cpus: int = 4) -> str:
-        """
-        Build a command that writes the number of reads in peaks to a file.
+        Example:
+            cmd = ngstk.count_reads_in_peaks("reads.bam", "peaks.bed")
+            reads_in_peaks = int(pm.checkprint(cmd))
 
         Args:
-            input_bam: sequencing reads file
-            input_bed: file with called peak regions
-            output: file to write the count to
-            cpus: number of threads sambamba may use
+            input_bam: Sequencing reads file, sorted and indexed.
+            input_bed: File with called peak regions.
+            threads: Number of threads the tool may use.
+            tool: Which tool counts the reads: "samtools" or "sambamba".
 
         Returns:
-            str: command that writes one number to ``output`` (a count, not a
-                fraction). Each read is counted once.
+            The command, as a string.
+
+        Raises:
+            ValueError: If tool is not "samtools" or "sambamba".
         """
-        cmd = self.tools.sambamba + " view -t {0} -c".format(cpus)
-        cmd += " -L {0}".format(input_bed)
-        cmd += " {0} > {1}".format(input_bam, output)
-        return cmd
+        if tool == "samtools":
+            cmd = "{} view -@ {} -c".format(self.tools.samtools, threads)
+        elif tool == "sambamba":
+            cmd = "{} view -t {} -c".format(self.tools.sambamba, threads)
+        else:
+            raise ValueError("Unknown tool '{}'; choose 'samtools' or 'sambamba'.".format(tool))
+        return cmd + " -L {} {}".format(input_bed, input_bam)
 
     def macs2_call_peaks(
         self,
@@ -1649,27 +1620,26 @@ class NGSTk:
         qvalue: float | None = None,
         include_significance: bool | None = None,
     ) -> str:
-        """
-        Use MACS2 to call peaks.
+        """Use MACS2 to call peaks.
 
         Args:
-            treatment_bams (str | Iterable[str]): Paths to files with data to
+            treatment_bams: Paths to files with data to
                 regard as treatment.
-            output_dir (str): Path to output folder.
-            sample_name (str): Name for the sample involved.
+            output_dir: Path to output folder.
+            sample_name: Name for the sample involved.
             genome: Effective genome size for MACS2's
                 -g option: a number of bases, or one of the assembly names
                 pypiper knows (hg38, hg19, mm10, mm9, dr7), or a MACS2
                 shortcut (hs, mm, ce, dm).
-            control_bams (str | Iterable[str]): Paths to files with data to
-                regard as control
-            broad (bool): Whether to do broad peak calling.
-            paired (bool): Whether reads are paired-end
-            pvalue (float | NoneType): Statistical significance measure to
-                pass as --pvalue to peak calling with MACS
-            qvalue (float | NoneType): Statistical significance measure to
-                pass as --qvalue to peak calling with MACS
-            include_significance (bool | NoneType): Whether to pass a
+            control_bams: Paths to files with data to
+                regard as control.
+            broad: Whether to do broad peak calling.
+            paired: Whether reads are paired-end.
+            pvalue: Statistical significance measure to
+                pass as --pvalue to peak calling with MACS.
+            qvalue: Statistical significance measure to
+                pass as --qvalue to peak calling with MACS.
+            include_significance: Whether to pass a
                 statistical significance argument to peak calling with MACS; if
                 omitted, this will be True if the peak calling is broad or if
                 either p-value or q-value is specified; default significance
@@ -1677,7 +1647,7 @@ class NGSTk:
                 specified but no value is provided for p-value or q-value.
 
         Returns:
-            str: Command to run.
+            Command to run.
         """
         # Whether to specify to MACS2 a value for statistical significance
         # can be either directly indicated, but if not, it's determined by
@@ -1785,21 +1755,20 @@ class NGSTk:
         cpus: int,
         qvalue: float | None = None,
     ) -> str:
-        """
-        Build command for R script to call peaks with SPP.
+        """Build command for R script to call peaks with SPP.
 
         Args:
-            treatment_bam (str): Path to file with data for treatment sample.
-            control_bam (str): Path to file with data for control sample.
-            treatment_name (str): Name for the treatment sample.
-            control_name (str): Name for the control sample.
-            output_dir (str): Path to folder for output.
-            broad (str | bool): Whether to specify broad peak calling mode.
-            cpus (int): Number of cores the script may use.
-            qvalue (float): FDR, as decimal value
+            treatment_bam: Path to file with data for treatment sample.
+            control_bam: Path to file with data for control sample.
+            treatment_name: Name for the treatment sample.
+            control_name: Name for the control sample.
+            output_dir: Path to folder for output.
+            broad: Whether to specify broad peak calling mode.
+            cpus: Number of cores the script may use.
+            qvalue: FDR, as decimal value.
 
         Returns:
-            str: Command to run.
+            Command to run.
         """
         broad = "TRUE" if broad else "FALSE"
         cmd = self.tools.Rscript + " `which spp_peak_calling.R` {0} {1} {2} {3} {4} {5} {6}".format(
@@ -1869,15 +1838,14 @@ class NGSTk:
         return cmd
 
     def get_read_type(self, bam_file: str, n: int = 10) -> tuple[str, int]:
-        """
-        Gets the read type (single, paired) and length of bam file.
+        """Gets the read type (single, paired) and length of bam file.
 
         Args:
-            bam_file (str): Bam file to determine read attributes.
-            n (int): Number of lines to read from bam file.
+            bam_file: Bam file to determine read attributes.
+            n: Number of lines to read from bam file.
 
         Returns:
-            str, int: tuple of read type and read length
+            Tuple of read type and read length.
         """
 
         from collections.abc import Counter
@@ -1906,11 +1874,10 @@ class NGSTk:
             return "SE", read_length
 
     def parse_bowtie_stats(self, stats_file: str) -> dict:
-        """
-        Parses Bowtie2 stats file, returns dict with values.
+        """Parses Bowtie2 stats file, returns dict with values.
 
         Args:
-            stats_file (str): Bowtie2 output file with alignment statistics.
+            stats_file: Bowtie2 output file with alignment statistics.
         """
         stats = {
             "readCount": None,
@@ -1952,11 +1919,10 @@ class NGSTk:
         return stats
 
     def parse_duplicate_stats(self, stats_file: str) -> dict:
-        """
-        Parses sambamba markdup output, returns dict with values.
+        """Parses sambamba markdup output, returns dict with values.
 
         Args:
-            stats_file (str): sambamba output file with duplicate statistics.
+            stats_file: sambamba output file with duplicate statistics.
         """
         series = {}
         try:
@@ -1980,11 +1946,10 @@ class NGSTk:
         return series
 
     def parse_qc(self, qc_file: str) -> dict:
-        """
-        Parse phantompeakqualtools (spp) QC table and return quality metrics.
+        """Parse phantompeakqualtools (spp) QC table and return quality metrics.
 
         Args:
-            qc_file (str): Path to phantompeakqualtools output file, which
+            qc_file: Path to phantompeakqualtools output file, which
                 contains sample quality measurements.
         """
         series = {}
@@ -1999,11 +1964,10 @@ class NGSTk:
         return series
 
     def get_peak_number(self, sample: Any) -> Any:
-        """
-        Counts number of peaks from a sample's peak file.
+        """Counts number of peaks from a sample's peak file.
 
         Args:
-            sample (pipelines.Sample): Sample object with "peaks" attribute.
+            sample: Sample object with "peaks" attribute.
         """
         proc = subprocess.Popen(["wc", "-l", sample.peaks], stdout=subprocess.PIPE)
         out, err = proc.communicate()
@@ -2011,11 +1975,10 @@ class NGSTk:
         return sample
 
     def get_frip(self, sample: Any) -> dict:
-        """
-        Calculates the fraction of reads in peaks for a given sample.
+        """Calculates the fraction of reads in peaks for a given sample.
 
         Args:
-            sample (pipelines.Sample): Sample object with "peaks" attribute.
+            sample: Sample object with "peaks" attribute.
         """
         with open(sample.frip, "r") as handle:
             content = handle.readlines()

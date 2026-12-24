@@ -1,7 +1,6 @@
 #!/usr/env python
 
-"""
-Pypiper is a Python module for building restartable, robust shell pipelines.
+"""Pypiper is a Python module for building restartable, robust shell pipelines.
 
 The core component is the PipelineManager class, which wraps shell command
 execution with automatic checkpointing, file integrity protection, elapsed time
@@ -28,7 +27,8 @@ import warnings
 from collections.abc import Callable, Iterable
 from hashlib import md5
 from importlib.metadata import version
-from typing import IO, Any
+from types import TracebackType
+from typing import IO, Any, Literal, Self
 
 import logmuse
 import psutil
@@ -36,12 +36,13 @@ from pipestat import PipestatError, PipestatManager
 from ubiquerg import parse_timedelta
 from yacman import load_yaml
 
+from .config import ConfigError, Section, unset_keys
 from .const import DEFAULT_SAMPLE_NAME, PROFILE_COLNAMES
 from .echo_dict import EchoDict
 
 __version__ = version("piper")
 __pipestat_version__ = version("pipestat")
-from .exceptions import PipelineHalt, SubprocessError
+from .exceptions import PipelineHalt, PreviousRunError, SubprocessError
 from .flags import *
 from .utils import (
     CHECKPOINT_SPECIFICATIONS,
@@ -49,6 +50,7 @@ from .utils import (
     _checkpoint_filepath,
     _clear_flags,
     _default_pipeline_config,
+    _find_previous_run,
     _flag_name,
     _get_proc_name,
     _is_multi_target,
@@ -75,28 +77,28 @@ class _LogTee:
     unaffected.
     """
 
-    def __init__(self, original, log_path):
+    def __init__(self, original: IO[str], log_path: str) -> None:
         self._original = original
         self._log_path = log_path
 
-    def write(self, data):
+    def write(self, data: str) -> int:
         result = self._original.write(data)
         if data:  # skip empty writes
             with open(self._log_path, "a") as f:
                 f.write(data)
         return result
 
-    def writelines(self, lines):
+    def writelines(self, lines: Iterable[str]) -> None:
         lines_list = list(lines)
         self._original.writelines(lines_list)
         if lines_list:
             with open(self._log_path, "a") as f:
                 f.writelines(lines_list)
 
-    def flush(self):
+    def flush(self) -> None:
         self._original.flush()
 
-    def __getattr__(self, attr):
+    def __getattr__(self, attr: str) -> Any:
         return getattr(self._original, attr)
 
 
@@ -121,12 +123,16 @@ class PipelineManager(object):
         outfolder: Directory for pipeline results.
         version: Pipeline version string.
         args: Parsed argparse.Namespace; pypiper records these and extracts
-            relevant options (recover, new_start, etc.).
+            relevant options (resume, force, etc.).
         multi: Allow multiple pipelines to share a pipestat results file.
         dirty: Never auto-delete intermediate files.
-        recover: Overwrite lock files to restart a failed pipeline.
-        new_start: Rerun every command even if output exists.
-        force_follow: Always run follow functions even if command was skipped.
+        resume: Continue a previous run of this pipeline in the same output
+            folder: reuse finished targets and clear the locks a failed run
+            left behind. Cannot be combined with force.
+        force: Start over: rerun every command and overwrite existing results.
+            Cannot be combined with resume.
+        always_follow: Always run follow functions even if command was skipped.
+        testmode: Dry run: print each command but run nothing.
         cores: Number of processors. Default: 1.
         mem: Memory limit with unit suffix [K|M|G|T]. Default: "1000M".
         config_file: Path to pipeline YAML configuration file.
@@ -157,9 +163,10 @@ class PipelineManager(object):
         args: Any = None,
         multi: bool = False,
         dirty: bool = False,
-        recover: bool = False,
-        new_start: bool = False,
-        force_follow: bool = False,
+        resume: bool = False,
+        force: bool = False,
+        always_follow: bool = False,
+        testmode: bool = False,
         cores: int = 1,
         mem: str = "1000M",
         config_file: str | None = None,
@@ -177,23 +184,35 @@ class PipelineManager(object):
         pipestat_kwargs: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> None:
+        # A keyword pypiper does not know would be dropped without a word, and
+        # the pipeline would then run differently from what was asked.
+        unknown = sorted(set(kwargs) - set(CHECKPOINT_SPECIFICATIONS))
+        if unknown:
+            raise TypeError(
+                "PipelineManager got unknown argument(s): {}".format(", ".join(unknown))
+            )
+
         # Params defines the set of options that could be updated via
         # command line args to a pipeline run, that can be forwarded
         # to Pypiper. If any pypiper arguments are passed
         # (via add_pypiper_args()), these will override the constructor
-        # defaults for these arguments.
+        # values for these arguments. The on/off switches are the exception:
+        # each is on if either the constructor or the command line turns it on.
+        switches = {
+            "dirty": dirty,
+            "resume": resume,
+            "force": force,
+            "always_follow": always_follow,
+            "testmode": testmode,
+        }
 
         # Establish default params
         params = {
-            "dirty": dirty,
-            "recover": recover,
-            "new_start": new_start,
-            "force_follow": force_follow,
+            **switches,
             "config_file": config_file,
             "output_parent": output_parent,
             "cores": cores,
             "mem": mem,
-            "testmode": False,
         }
 
         # Transform the command-line namespace into a Mapping.
@@ -223,6 +242,8 @@ class PipelineManager(object):
         # Update this manager's parameters with non-checkpoint-related
         # command-line parameterization.
         params.update(args_dict)
+        for switch, value in switches.items():
+            params[switch] = bool(value) or bool(params.get(switch))
 
         # If no starting point was specified, assume that the pipeline's
         # execution is to begin right away and set the internal flag so that
@@ -233,9 +254,18 @@ class PipelineManager(object):
         # Pipeline-level variables to track global state and pipeline stats
         # Pipeline settings
         self.name = name
-        self.overwrite_locks = params["recover"]
-        self.new_start = params["new_start"]
-        self.force_follow = params["force_follow"]
+        self.resume = bool(params["resume"])
+        self.force = bool(params["force"])
+        self.always_follow = bool(params["always_follow"])
+        if self.resume and self.force:
+            raise ValueError(
+                "Cannot use both resume and force. resume (CLI: --resume) continues the "
+                "previous run and reuses its finished results; force (CLI: --force) starts "
+                "over and overwrites them. Use only one."
+            )
+        # A run that names a starting stage continues earlier work by nature.
+        if self.start_point and not self.force:
+            self.resume = True
         self.dirty = params["dirty"]
         self.cores = params["cores"]
         self.output_parent = params["output_parent"]
@@ -245,6 +275,30 @@ class PipelineManager(object):
         # Establish the output folder since it's required for the log file.
         self.outfolder = os.path.join(outfolder, "")  # trailing slash
         self.pipeline_log_file = _pipeline_filepath(self, suffix=LOGFILE_SUFFIX)
+        self.pipeline_profile_file = _pipeline_filepath(self, suffix="_profile.tsv")
+
+        # Running again in a folder that holds this pipeline's previous run needs
+        # an explicit choice. Check before anything is written. A dry run
+        # (testmode) changes nothing, so it is always allowed.
+        if not (self.resume or self.force or self.testmode):
+            psm_overrides = pipestat_kwargs or {}
+            results_file = (
+                psm_overrides.get("results_file_path")
+                or pipestat_results_file
+                or args_dict.get("pipestat_results_file")
+            )
+            found = _find_previous_run(
+                flag_dir=psm_overrides.get("flag_file_dir")
+                or (os.path.dirname(os.path.abspath(results_file)) if results_file else None)
+                or self.outfolder,
+                flag_pipeline_name=psm_overrides.get("pipeline_name") or self.name,
+                record_identifier=psm_overrides.get("record_identifier")
+                or pipestat_record_identifier
+                or DEFAULT_SAMPLE_NAME,
+                profile_file=self.pipeline_profile_file,
+            )
+            if found:
+                raise PreviousRunError(self.name, self.outfolder, found)
 
         # Set up logger
         logger_kwargs = logger_kwargs or {}
@@ -302,7 +356,6 @@ class PipelineManager(object):
 
         self.javamem = str(int(int(self.mem[:-1]) * 0.95)) + self.mem[-1:]
 
-        self.container = None
         self.clean_initialized = False
 
         # Do some cores math for split processes
@@ -328,7 +381,6 @@ class PipelineManager(object):
 
         # File paths:
         self.make_sure_path_exists(self.outfolder)
-        self.pipeline_profile_file = _pipeline_filepath(self, suffix="_profile.tsv")
 
         # Stats and figures are general and so lack the pipeline name.
         self.pipeline_stats_file = _pipeline_filepath(self, filename="stats.yaml")
@@ -361,7 +413,7 @@ class PipelineManager(object):
         self.pipestat_result_formatter = pipestat_result_formatter or result_formatter_markdown
 
         # Checkpoint-related parameters
-        self.overwrite_checkpoints = overwrite_checkpoints or self.new_start
+        self.overwrite_checkpoints = overwrite_checkpoints or self.force
         self.halt_on_next = False
         self.prev_checkpoint = None
         self.curr_checkpoint = None
@@ -375,6 +427,11 @@ class PipelineManager(object):
         # rerun can restore a missing target from its compressed copy.
         self.compress_list = []
         self.compressed_file = _pipeline_filepath(self, suffix="_compressed.tsv")
+
+        # The record lists the files pypiper deleted when earlier runs
+        # succeeded (see clean_add). A deleted file cannot be restored, so a
+        # resumed run counts the steps that made them as done.
+        self.cleaned_file = _pipeline_filepath(self, suffix="_cleaned.tsv")
 
         # Register handler functions to deal with interrupt and termination signals;
         # If received, we would then clean up properly (set pipeline status to FAIL, etc).
@@ -396,8 +453,8 @@ class PipelineManager(object):
             self.pipestat_results_file = pipestat_results_file
             self.pipeline_stats_file = self.pipestat_results_file
 
-        def _get_arg(args_dict, arg_name):
-            """safely get argument from arg dict -- return None if doesn't exist"""
+        def _get_arg(args_dict: dict[str, Any], arg_name: str) -> Any:
+            """Safely get argument from arg dict -- return None if doesn't exist."""
             return None if arg_name not in args_dict else args_dict[arg_name]
 
         # Resolve the schema path from explicit arg or CLI
@@ -460,7 +517,17 @@ class PipelineManager(object):
         if pipestat_result_formatter:
             self._pipestat_manager.result_formatter = pipestat_result_formatter
 
+        # Old locks are cleared when the user chose resume or force.
+        previous_status = self.pipestat.get_status(self._pipestat_manager.record_identifier)
+        self.overwrite_locks = self.resume or self.force
+
         self.start_pipeline(args, multi)
+
+        if self.overwrite_locks and previous_status == RUN_FLAG:
+            self.warning(
+                "The previous run's status is 'running'. Its lock files will be cleared. "
+                "If that run is still alive, stop it, or the two runs will write the same files."
+            )
 
         # Handle config file if it exists
 
@@ -501,6 +568,10 @@ class PipelineManager(object):
                 if os.path.isfile(default_config):
                     config_to_load = default_config
                     self.debug("Using default pipeline config file: {}".format(config_to_load))
+
+        # Config sections handed out by load_config(), checked before the first command.
+        self._config_sections: list[Section] = []
+        self._config_validated = False
 
         # Finally load the config we found.
         if config_to_load is not None:
@@ -662,7 +733,7 @@ class PipelineManager(object):
         # Print out a header section in the pipeline log:
         # Wrap things in backticks to prevent markdown from interpreting underscores as emphasis.
         # print("----------------------------------------")
-        def logfmt(key, value=None, padding=16):
+        def logfmt(key: str, value: Any = None, padding: int = 16) -> str:
             padded_key = key.rjust(padding)
             formatted_val = f"`{value}`" if value else ""
             return f"* {padded_key}: {formatted_val}"
@@ -719,6 +790,24 @@ class PipelineManager(object):
         self.status = "running"
         self._record_status("running")
 
+        # Files that an earlier successful run deleted (clean_add) are listed
+        # in a record. A resumed run counts the steps that made them as done,
+        # so it does not rerun a step whose inputs were deleted too. Starting
+        # over forgets them: the forced run makes and deletes them again.
+        if self.force and os.path.exists(self.cleaned_file):
+            os.remove(self.cleaned_file)
+        if self.resume:
+            cleaned = self._read_cleaned_record()
+            if cleaned:
+                self.info(
+                    "\nAn earlier run finished and deleted {} intermediate "
+                    "file(s). Steps that made them count as done; a new step "
+                    "that needs one will fail. To make them again, start over "
+                    "with force=True (CLI: --force). Deleted:".format(len(cleaned))
+                )
+                for path, when in sorted(cleaned.items()):
+                    self.info("  {} ({})".format(os.path.relpath(path, self.outfolder), when))
+
         # Record the start in PIPE_profile and PIPE_commands output files so we
         # can trace which run they belong to
 
@@ -750,11 +839,10 @@ class PipelineManager(object):
         )
 
     def _set_status_flag(self, status: str) -> None:
-        """
-        Configure state and files on disk to match current processing status.
+        """Configure state and files on disk to match current processing status.
 
         Args:
-            status (str): Name of new status designation for pipeline.
+            status: Name of new status designation for pipeline.
         """
 
         # Remove previous status flag file.
@@ -779,17 +867,16 @@ class PipelineManager(object):
         self.debug("\nChanged status from {} to {}.".format(prev_status, self.status))
 
     def _flag_file_path(self, status: str | None = None) -> str:
-        """
-        Create path to flag file based on indicated or current status.
+        """Create path to flag file based on indicated or current status.
 
         Internal variables used are the pipeline name and the designated
         pipeline output folder path.
 
         Args:
-            status (str): flag file type to create, default to current status
+            status: Flag file type to create, default to current status.
 
         Returns:
-            str: path to flag file of indicated or current status.
+            Path to flag file of indicated or current status.
         """
 
         flag_file_name = "{}_{}_{}".format(
@@ -802,6 +889,41 @@ class PipelineManager(object):
     ###################################
     # Process calling functions
     ###################################
+    def load_config(self, section_class: type[Section], name: str) -> Section:
+        """Load one section of the pipeline config into a declared Section class.
+
+        Example:
+            class Tools(Section):
+                samtools: str
+
+            tools = pm.load_config(Tools, "tools")
+
+        Keys in the config file that the class does not declare are an error
+        here. Required keys may still be set by the pipeline afterwards; the
+        manager checks that all of them are set before it runs the first
+        command.
+
+        Args:
+            section_class: A pypiper.Section subclass declaring the keys.
+            name: Top-level key of the section in the config file.
+
+        Returns:
+            The loaded section.
+        """
+        data = self.config.get(name) if self.config is not None else None
+        section = section_class.load(data, name)
+        self._config_sections.append(section)
+        self._config_validated = False
+        return section
+
+    def _validate_config(self) -> None:
+        """Check, once, that every loaded config section has its required keys."""
+        if self._config_validated:
+            return
+        if unset := unset_keys(self._config_sections):
+            raise ConfigError("config keys not set: " + ", ".join(unset))
+        self._config_validated = True
+
     def run(
         self,
         cmd: str | list[str],
@@ -811,7 +933,6 @@ class PipelineManager(object):
         nofail: bool = False,
         clean: bool = False,
         follow: Callable | None = None,
-        container: str | None = None,
         default_return_code: int | None = 0,
     ) -> int | None:
         """Run a shell command with file-locking and target-based skipping.
@@ -826,7 +947,8 @@ class PipelineManager(object):
         during execution to prevent parallel conflicts.
 
         Follow functions run only when the command actually executes (target
-        didn't exist), unless force_follow=True was set on the manager.
+        didn't exist), unless always_follow=True was set on the manager. In test
+        mode they never run.
 
         Args:
             cmd: Shell command string, or list of commands to run in sequence.
@@ -844,24 +966,23 @@ class PipelineManager(object):
             clean: If True, adds target to auto-cleanup list (deleted on
                 pipeline success, kept with --dirty).
             follow: Callable to run after command execution. Skipped if the
-                command was skipped (target existed), unless force_follow=True.
-            container: Docker container name for execution.
+                command was skipped (target existed), unless always_follow=True.
             default_return_code: Return code when command is skipped (target
                 existed). Default: 0.
 
         Returns:
-            Return code (int). For command lists, the maximum return code.
+            Return code. For command lists, the maximum return code.
         """
+        self._validate_config()
 
-        def _max_ret_code(codes_list):
-            """
-            Return the maximum of a list of return codes.
+        def _max_ret_code(codes_list: list[int | None]) -> int | None:
+            """Return the maximum of a list of return codes.
 
             Args:
-                code (list[int]): List of return codes to compare.
+                code: List of return codes to compare.
 
             Returns:
-                int: Maximum of list.
+                Maximum of list.
             """
             # filter out codes that are None
             codes_list = [code for code in codes_list if code is not None]
@@ -894,7 +1015,7 @@ class PipelineManager(object):
                 self.info(
                     "Checkpoint file exists for '{stage}' at '{path}'. "
                     "Skipping command: `{cmd}`. "
-                    "To re-run this stage, delete the checkpoint file or use new_start=True (CLI: -N).".format(
+                    "To re-run this stage, delete the checkpoint file or start over with force=True (CLI: --force).".format(
                         stage=self.curr_checkpoint, path=check_fpath, cmd=cmd
                     )
                 )
@@ -938,7 +1059,7 @@ class PipelineManager(object):
         # Decide how to do follow-up.
         if not follow:
 
-            def call_follow():
+            def call_follow() -> None:
                 return None
         elif not hasattr(follow, "__call__"):
             # Warn about non-callable argument to follow-up function.
@@ -946,12 +1067,16 @@ class PipelineManager(object):
                 "Follow-up function is not callable and won't be used: {}".format(type(follow))
             )
 
-            def call_follow():
+            def call_follow() -> None:
                 return None
         else:
             # Wrap the follow-up function so that the log shows what's going on.
             # additionally, the in_follow attribute is set to enable proper command count handling
-            def call_follow():
+            def call_follow() -> None:
+                # A dry run made no files, and a follow function usually reads them.
+                if self.testmode:
+                    self.info("Test mode: follow function was not run.")
+                    return
                 self.debug("Follow:")
                 self.in_follow = True
                 follow()
@@ -960,7 +1085,7 @@ class PipelineManager(object):
         # The while=True loop here is unlikely to be triggered, and is just a
         # wrapper to prevent race conditions; the lock_file must be created by
         # the current loop. If not, we loop again and then re-do the tests.
-        # The recover and newstart options inform the pipeline to run a command
+        # The resume and force options inform the pipeline to run a command
         # in a scenario where it normally would not. We use these "local" flags
         # to allow us to report on the state of the pipeline in the first round
         # as normal, but then proceed on the next iteration through the outer
@@ -968,7 +1093,7 @@ class PipelineManager(object):
         # is found that needs to be recovered or overwritten. It instructs us to
         # ignore lock files on the next iteration.
         local_recover = False
-        local_newstart = False
+        local_force = False
         proceed_through_locks = False
 
         while True:
@@ -979,23 +1104,25 @@ class PipelineManager(object):
                 target is not None
                 and all([self._target_satisfied(t) for t in target])
                 and not any([os.path.isfile(lf) for lf in lock_files])
-                and not local_newstart
+                and not local_force
             ):
                 for tgt in target:
                     if os.path.exists(tgt):
                         self.info(
                             "Target exists: `{tgt}`. Skipping this step. "
-                            "To force re-computation, use new_start=True (CLI: -N).".format(tgt=tgt)
+                            "To run it again, start over with force=True (CLI: --force).".format(
+                                tgt=tgt
+                            )
                         )
-                if self.new_start:
-                    self.info("New start mode; run anyway.  ")
-                    # Set the local_newstart flag so the command will run anyway.
+                if self.force:
+                    self.info("Force mode; run anyway.  ")
+                    # Set the local_force flag so the command will run anyway.
                     # Doing this in here instead of outside the loop allows us
                     # to still report the target existence.
-                    local_newstart = True
+                    local_force = True
                     continue
                 # Normally we don't run the follow, but if you want to force. . .
-                if self.force_follow:
+                if self.always_follow:
                     call_follow()
                 # Increment process count
                 increment_info_pattern = (
@@ -1021,12 +1148,16 @@ class PipelineManager(object):
                             "Found lock file: {lock}. "
                             "This means another pipeline may be running on this target, "
                             "or a previous run crashed without cleaning up. "
-                            "To override the lock and re-run the command (overwriting any partial output), "
-                            "restart with recover=True (CLI: -R).".format(lock=lock_file)
+                            "To clear the lock and re-run the command (overwriting any partial output), "
+                            "restart with resume=True (CLI: --resume).".format(lock=lock_file)
                         )
                         if self.overwrite_locks:
                             self.info("Overwriting target...")
                             proceed_through_locks = True
+                            # This lock is taken over; its recover file must not
+                            # outlive it and excuse a later, live lock.
+                            if os.path.isfile(recover_file):
+                                os.remove(recover_file)
                         elif os.path.isfile(recover_file):
                             self.info(
                                 "Found dynamic recovery file ({}); overwriting target...".format(
@@ -1080,7 +1211,7 @@ class PipelineManager(object):
 
             if isinstance(cmd, list):  # Handle command lists
                 for cmd_i in cmd:
-                    list_ret, maxmem = self.callprint(cmd_i, shell, lock_file, nofail, container)
+                    list_ret, maxmem = self.callprint(cmd_i, shell, lock_file, nofail)
                     maxmem = max(maxmem) if isinstance(maxmem, Iterable) else maxmem
                     local_maxmem = max(local_maxmem, maxmem)
                     list_ret = (
@@ -1090,7 +1221,7 @@ class PipelineManager(object):
 
             else:  # Single command (most common)
                 process_return_code, local_maxmem = self.callprint(
-                    cmd, shell, lock_file, nofail, container
+                    cmd, shell, lock_file, nofail
                 )  # Run command
                 if isinstance(process_return_code, list):
                     process_return_code = _max_ret_code(process_return_code)
@@ -1130,6 +1261,7 @@ class PipelineManager(object):
         Returns:
             Stripped stdout string from the command. Empty string in test mode.
         """
+        self._validate_config()
 
         self._report_command(cmd)
         if self.testmode:
@@ -1169,17 +1301,16 @@ class PipelineManager(object):
         stream.close()
 
     def _attend_process(self, proc: Any, sleeptime: float) -> bool:
-        """
-        Waits on a process for a given time to see if it finishes, returns True
+        """Waits on a process for a given time to see if it finishes, returns True
         if it's still running after the given time or False as soon as it
         returns.
 
         Args:
-            proc (psutil.Popen): Process object opened by psutil.Popen()
-            sleeptime (float): Time to wait
+            proc: Process object opened by psutil.Popen().
+            sleeptime: Time to wait.
 
         Returns:
-            bool: True if process is still running; otherwise false
+            True if process is still running; otherwise false.
         """
         # print("attend:{}".format(proc.pid))
         try:
@@ -1194,7 +1325,6 @@ class PipelineManager(object):
         shell: bool | None = None,
         lock_file: str | None = None,
         nofail: bool = False,
-        container: str | None = None,
     ) -> tuple[list[int | None], list[float]]:
         """Execute a command, print it, and track memory usage.
 
@@ -1215,17 +1345,17 @@ class PipelineManager(object):
             shell: Force shell mode. None auto-detects from pipes/redirects.
             lock_file: Lock file name for this execution.
             nofail: If True, pipeline continues past nonzero return codes.
-            container: Docker container name for execution.
 
         Returns:
             Tuple of (return_codes_per_process, peak_memory_GB_per_process).
         """
+        self._validate_config()
         # The Popen shell argument works like this:
         # if shell=False, then we format the command (with split()) to be a list of command and its arguments.
         # Split the command to use shell=False;
         # leave it together to use shell=True;
 
-        def get_mem_child_sum(proc):
+        def get_mem_child_sum(proc: psutil.Process) -> float:
             try:
                 # get children processes
                 children = proc.children(recursive=True)
@@ -1240,15 +1370,14 @@ class PipelineManager(object):
                 self.warning("Warning: couldn't add memory use for process: {}".format(proc.pid))
                 return 0
 
-        def make_hash(o):
-            """
-            Convert the object to string and hash it, return None in case of failure
+        def make_hash(o: Any) -> str | None:
+            """Convert the object to string and hash it, return None in case of failure.
 
             Args:
-                o: object of any type, in our case it is a dict
+                o: Object of any type, in our case it is a dict.
 
             Returns:
-                str: hashed string representation of the dict
+                Hashed string representation of the dict.
             """
             try:
                 hsh = md5(str(o).encode("utf-8")).hexdigest()[:10]
@@ -1260,10 +1389,6 @@ class PipelineManager(object):
                 )
                 hsh = None
             return hsh
-
-        if container:
-            self._warn_docker_deprecated()
-            cmd = "docker exec " + container + " " + cmd
 
         if self.testmode:
             self._report_command(cmd)
@@ -1296,7 +1421,6 @@ class PipelineManager(object):
             self.running_procs[processes[-1].pid] = {
                 "proc_name": _get_proc_name(param_list[i]["args"]),
                 "start_time": start_time,
-                "container": container,
                 "p": processes[-1],
                 "args_hash": make_hash(conc_cmd),
                 "local_proc_id": self.process_counter(),
@@ -1330,10 +1454,10 @@ class PipelineManager(object):
             self.debug("Not waiting for subprocesses: " + str(ids))
             return 0, -1
 
-        def proc_wrapup(i):
+        def proc_wrapup(i: int) -> str:
             """
             Args:
-                i: internal ID number of the subprocess
+                i: Internal ID number of the subprocess.
             """
             returncode = processes[i].returncode
             current_pid = processes[i].pid
@@ -1438,12 +1562,11 @@ class PipelineManager(object):
     ###################################
 
     def _wait_for_process(self, p: Any, shell: bool = False) -> list[int | float]:
-        """
-        Debug function used in unit tests.
+        """Debug function used in unit tests.
 
         Args:
             p: A subprocess.Popen process.
-            shell (bool): If command requires should be run in its own shell. Optional. Default: False.
+            shell: If command requires should be run in its own shell. Optional. Default: False.
         """
         local_maxmem = -1
         sleeptime = 0.5
@@ -1473,11 +1596,10 @@ class PipelineManager(object):
         return [p.returncode, local_maxmem]
 
     def _wait_for_lock(self, lock_file: str) -> None:
-        """
-        Just sleep until the lock_file does not exist or a lock_file-related dynamic recovery flag is spotted
+        """Just sleep until the lock_file does not exist or a lock_file-related dynamic recovery flag is spotted.
 
         Args:
-            lock_file (str): Lock file to wait upon.
+            lock_file: Lock file to wait upon.
         """
         sleeptime = 0.5
         first_message_flag = False
@@ -1492,7 +1614,8 @@ class PipelineManager(object):
                     "Lock file: {lock}. Another pipeline process may be running this step, "
                     "or a previous run crashed and left a stale lock. Options:\n"
                     "  1. Wait (current behavior) -- the lock may be released by another process.\n"
-                    "  2. Restart with recover=True (CLI: -R) to override locks, discard partial output, and re-run.\n"
+                    "  2. Restart with resume=True (CLI: --resume) to clear locks, discard partial "
+                    "output, and re-run.\n"
                     "  3. Manually delete the lock file if you are certain no other process is running:\n"
                     "     rm {lock}".format(lock=lock_file)
                 )
@@ -1659,9 +1782,7 @@ class PipelineManager(object):
         args_hash: str | None,
         proc_count: int | str,
     ) -> None:
-        """
-        Writes a string to self.pipeline_profile_file.
-        """
+        """Writes a string to self.pipeline_profile_file."""
         rel_lock_name = (
             lock_name if lock_name is None else os.path.relpath(lock_name, self.outfolder)
         )
@@ -1811,9 +1932,7 @@ class PipelineManager(object):
                     self.info(r)
 
     def _safe_write_to_file(self, file: str, message: str) -> None:
-        """
-        Writes a string to a file safely (with file locks).
-        """
+        """Writes a string to a file safely (with file locks)."""
         warnings.warn(
             "This function may be removed in future release. "
             "The recommended way to report pipeline results is using PipelineManager.pipestat.report().",
@@ -1849,13 +1968,12 @@ class PipelineManager(object):
                 break
 
     def _report_command(self, cmd: str, procs: list[int] | None = None) -> None:
-        """
-        Writes a command to both stdout and to the commands log file
+        """Writes a command to both stdout and to the commands log file
         (self.pipeline_commands_file).
 
         Args:
-            cmd (str): command to report
-            procs (str | list[str]): process numbers for processes in the command
+            cmd: Command to report.
+            procs: Process numbers for processes in the command.
         """
         if isinstance(procs, list):
             procs = ",".join(map(str, procs))
@@ -1879,28 +1997,26 @@ class PipelineManager(object):
 
     @staticmethod
     def _create_file(file: str) -> None:
-        """
-        Creates a file, but will not fail if the file already exists.
+        """Creates a file, but will not fail if the file already exists.
         This is vulnerable to race conditions; use this for cases where it
         doesn't matter if this process is the one that created the file.
 
         Args:
-            file (str): File to create.
+            file: File to create.
         """
         with open(file, "w") as fout:
             fout.write("")
 
     @staticmethod
     def _create_file_racefree(file: str) -> None:
-        """
-        Creates a file, but fails if the file already exists.
+        """Creates a file, but fails if the file already exists.
 
         This function will thus only succeed if this process actually creates
         the file; if the file already exists, it will cause an OSError,
         solving race conditions.
 
         Args:
-            file (str): File to create.
+            file: File to create.
         """
         write_lock_flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
         fd = os.open(file, write_lock_flags)
@@ -1916,15 +2032,14 @@ class PipelineManager(object):
         )
 
     def _make_lock_path(self, lock_name_base: str) -> str:
-        """
-        Create path to lock file with given name as base.
+        """Create path to lock file with given name as base.
 
         Args:
-            lock_name_base (str): Lock file name, designed to not be prefixed
+            lock_name_base: Lock file name, designed to not be prefixed
                 with the lock file designation, but that's permitted.
 
         Returns:
-            str: Path to the lock file.
+            Path to the lock file.
         """
 
         # For lock prefix validation, separate file name from other path
@@ -1937,15 +2052,14 @@ class PipelineManager(object):
         return _pipeline_filepath(self, filename=lock_name)
 
     def _recoverfile_from_lockfile(self, lockfile: str) -> str:
-        """
-        Create path to recovery file with given name as base.
+        """Create path to recovery file with given name as base.
 
         Args:
-            lockfile (str): Name of file on which to base this path,
+            lockfile: Name of file on which to base this path,
                 perhaps already prefixed with the designation of a lock file.
 
         Returns:
-            str: Path to recovery file.
+            Path to recovery file.
         """
         # Require that the lock file path be absolute, or at least relative
         # and starting with the pipeline output folder.
@@ -2017,8 +2131,7 @@ class PipelineManager(object):
     # TODO: support checkpointing via stage, basic name, function, or filename (prohibit filepath)
 
     def _checkpoint(self, stage: Any) -> bool:
-        """
-        Decide whether to stop processing of a pipeline. This is the hook
+        """Decide whether to stop processing of a pipeline. This is the hook.
 
         A pipeline can report various "checkpoints" as sort of status markers
         that designate the logical processing phase that's just been completed.
@@ -2026,11 +2139,11 @@ class PipelineManager(object):
         point" that when reached, should stop the pipeline's execution.
 
         Args:
-            stage (pypiper.Stage | str): Pipeline processing stage/phase just completed.
+            stage: Pipeline processing stage/phase just completed.
 
         Returns:
-            bool: Whether a checkpoint was created (i.e., whether it didn't
-                already exist)
+            Whether a checkpoint was created (i.e., whether it didn't
+            already exist).
 
         Raises:
             ValueError: If the stage is specified as an absolute filepath,
@@ -2080,15 +2193,14 @@ class PipelineManager(object):
         return self._write_checkpoint(_checkpoint_filepath(stage, pm=self))
 
     def _touch_checkpoint(self, check_file: str) -> bool:
-        """
-        Alternative way for a pipeline to designate a checkpoint.
+        """Alternative way for a pipeline to designate a checkpoint.
 
         Args:
-            check_file (str): Name or path of file to use as checkpoint.
+            check_file: Name or path of file to use as checkpoint.
 
         Returns:
-            bool: Whether a file was written (equivalent to whether the
-                checkpoint file already existed).
+            Whether a file was written (equivalent to whether the
+            checkpoint file already existed).
 
         Raises:
             ValueError: Raise a ValueError if the argument provided as the
@@ -2124,13 +2236,16 @@ class PipelineManager(object):
         # Create/update timestamp for checkpoint, but base return value on
         # whether the action was a simple update or a novel creation.
         already_exists = os.path.isfile(fpath)
+        if self.testmode:
+            # A dry run did not do the stage, so it must not mark it done.
+            return already_exists
         open(fpath, "w").close()
         action = "Updated" if already_exists else "Created"
         self.info("{} checkpoint file: '{}'".format(action, fpath))
 
         return already_exists
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         """Support use as a context manager.
 
         Example:
@@ -2141,7 +2256,12 @@ class PipelineManager(object):
         """
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> Literal[False]:
         """Clean up pipeline on context manager exit.
 
         Calls stop_pipeline() on clean exit, fail_pipeline() on exception.
@@ -2190,9 +2310,6 @@ class PipelineManager(object):
         if dynamic_recover:
             # job was terminated, not failed due to a bad process.
             # flag this run as recoverable.
-            if len(self.locks) < 1:
-                # If there is no process locked, then recovery will be automatic.
-                self.info("No locked process. Dynamic recovery will be automatic.")
             # make a copy of self.locks to iterate over since we'll be clearing them as we go
             # set a recovery flag for each lock.
             for lock_file in self.locks[:]:
@@ -2297,6 +2414,9 @@ class PipelineManager(object):
             status: Status flag string. Default: 'completed'.
         """
         self._stopped = True
+        if self._config_sections and not self._config_validated:
+            if unset := unset_keys(self._config_sections):
+                self.warning("Config was never validated; keys not set: " + ", ".join(unset))
         self._record_status(status)
         elapsed_time_this_run = str(datetime.timedelta(seconds=self.time_elapsed(self.starttime)))
         if self.testmode:
@@ -2342,6 +2462,9 @@ class PipelineManager(object):
 
     def _generic_signal_handler(self, signal_type: str) -> None:
         """Handle both SIGTERM and SIGINT signals."""
+        if self._has_exit_status:
+            # The pipeline already finished; a late signal must not mark it failed.
+            sys.exit(1)
         self.info("</pre>")
         message = "Got " + signal_type + ". Failing gracefully..."
         self.timestamp(message)
@@ -2349,15 +2472,12 @@ class PipelineManager(object):
         sys.exit(1)
 
     def _signal_int_handler(self, signal: int, frame: Any) -> None:
-        """
-        For catching interrupt (Ctrl +C) signals. Fails gracefully.
-        """
+        """For catching interrupt (Ctrl +C) signals. Fails gracefully."""
         signal_type = "SIGINT"
         self._generic_signal_handler(signal_type)
 
     def _exit_handler(self) -> None:
-        """
-        This function I register with atexit to run whenever the script is completing.
+        """This function I register with atexit to run whenever the script is completing.
         A catch-all for uncaught exceptions, setting status flag file to failed.
         """
 
@@ -2414,7 +2534,7 @@ class PipelineManager(object):
             # Close the preformat tag that we opened when the process was spawned.
             # record profile of any running processes before killing
             elapsed_time = time.time() - self.running_procs[pid]["start_time"]
-            process_peak_mem = self._memory_usage(pid, container=proc_dict["container"]) / 1e6
+            process_peak_mem = self._memory_usage(pid) / 1e6
             self._report_profile(
                 self.running_procs[pid]["proc_name"],
                 None,
@@ -2428,21 +2548,20 @@ class PipelineManager(object):
             del self.running_procs[pid]
 
     def _kill_child_process(self, child_pid: int | None, proc_name: str | None = None) -> None:
-        """
-        Pypiper spawns subprocesses. We need to kill them to exit gracefully,
+        """Pypiper spawns subprocesses. We need to kill them to exit gracefully,
         in the event of a pipeline termination or interrupt signal.
         By default, child processes are not automatically killed when python
         terminates, so Pypiper must clean these up manually.
         Given a process ID, this function just kills it.
 
         Args:
-            child_pid (int): Child process id.
+            child_pid: Child process id.
         """
 
         # When we kill process, it turns into a zombie, and we have to reap it.
         # So we can't just kill it and then let it go; we call wait
 
-        def pskill(proc_pid, sig=signal.SIGINT):
+        def pskill(proc_pid: int, sig: signal.Signals = signal.SIGINT) -> None:
             parent_process = psutil.Process(proc_pid)
             for child_proc in parent_process.children(recursive=True):
                 child_proc.send_signal(sig)
@@ -2451,8 +2570,7 @@ class PipelineManager(object):
         if child_pid is None:
             return
 
-        if proc_name:
-            proc_string = " ({proc_name})".format(proc_name=proc_name)
+        proc_string = " ({})".format(proc_name) if proc_name else ""
 
         # First a gentle kill
         sys.stdout.flush()
@@ -2507,62 +2625,6 @@ class PipelineManager(object):
     def _atexit_register(*args: Any) -> None:
         """Convenience alias to register exit functions without having to import atexit in the pipeline."""
         atexit.register(*args)
-
-    def _warn_docker_deprecated(self) -> None:
-        """Warn, once per manager, that Docker support will be removed in 0.16."""
-        if getattr(self, "_docker_deprecation_warned", False):
-            return
-        self._docker_deprecation_warned = True
-        msg = (
-            "pypiper's Docker support (get_container() and the 'container' argument) is "
-            "deprecated and will be removed in 0.16. Run tools in containers with bulker "
-            "(https://bulker.io), or run the whole pipeline inside a container."
-        )
-        warnings.warn(msg, DeprecationWarning, stacklevel=3)
-        self.warning(msg)
-
-    def get_container(self, image: str, mounts: str | list[str]) -> None:
-        """Start a Docker container for running pipeline commands.
-
-        Deprecated: will be removed in 0.16. Use bulker, or run the whole
-        pipeline inside a container.
-
-        Example:
-            pm.get_container("nsheff/refgenie", ["/data", "/ref"])
-
-        Args:
-            image: Docker image name (e.g. "nsheff/refgenie").
-            mounts: Path or list of paths to mount into the container.
-        """
-        self._warn_docker_deprecated()
-        if isinstance(mounts, str):
-            mounts = [mounts]
-        cmd = "docker run -itd"
-        for mnt in mounts:
-            absmnt = os.path.abspath(mnt)
-            cmd += " -v " + absmnt + ":" + absmnt
-        cmd += " -v {cwd}:{cwd} --workdir={cwd}".format(cwd=os.getcwd())
-        cmd += " --user={uid}".format(uid=os.getuid())
-        cmd += " --volume=/etc/group:/etc/group:ro"
-        cmd += " --volume=/etc/passwd:/etc/passwd:ro"
-        cmd += " --volume=/etc/shadow:/etc/shadow:ro"
-        cmd += " --volume=/etc/sudoers.d:/etc/sudoers.d:ro"
-        cmd += " --volume=/tmp/.X11-unix:/tmp/.X11-unix:rw"
-        cmd += " " + image
-        container = self.checkprint(cmd).rstrip()
-        self.container = container
-        self.info("Using docker container: " + container)
-        self._atexit_register(self.remove_container, container)
-
-    def remove_container(self, container: str) -> None:
-        """Remove a Docker container by ID.
-
-        Args:
-            container: Docker container ID string.
-        """
-        self.info("Removing docker container. . .")
-        cmd = "docker rm -f " + container
-        self.callprint(cmd)
 
     def clean_add(self, regex: str | None, conditional: bool = False, manual: bool = False) -> None:
         """Register files for automatic deletion when the pipeline succeeds.
@@ -2663,6 +2725,47 @@ class PipelineManager(object):
             return
         self.compress_list.append(regex)
 
+    def _record_cleaned(self, path: str) -> None:
+        """Note that a file was deleted because the pipeline succeeded.
+
+        Mirrors the record of compressed files, so a resumed run knows the
+        step that made it is done. A failure to write the record never stops
+        a run: the step then runs again on resume, as it did before.
+
+        Args:
+            path: Path of the file that was just deleted.
+        """
+        try:
+            new = not os.path.isfile(self.cleaned_file)
+            with open(self.cleaned_file, "a") as f:
+                if new:
+                    f.write("file\tdate\n")
+                f.write(
+                    "{}\t{}\n".format(
+                        os.path.relpath(os.path.abspath(path), self.outfolder),
+                        time.strftime("%Y-%m-%d %H:%M:%S"),
+                    )
+                )
+        except Exception as e:
+            self.debug("Could not record cleaned file {}: {}".format(path, e))
+
+    def _read_cleaned_record(self) -> dict[str, str]:
+        """Return the files pypiper deleted when earlier runs succeeded.
+
+        Returns:
+            Absolute path mapped to the date it was deleted.
+        """
+        try:
+            with open(self.cleaned_file) as f:
+                rows = [line.rstrip("\n").split("\t") for line in f]
+        except FileNotFoundError:
+            return {}
+        return {
+            os.path.abspath(os.path.join(self.outfolder, row[0])): row[1]
+            for row in rows[1:]
+            if len(row) == 2
+        }
+
     def _read_compressed_record(self) -> dict[str, str]:
         """Return the files pypiper compressed in earlier runs.
 
@@ -2688,14 +2791,22 @@ class PipelineManager(object):
 
         A missing target that is in the record of compressed files is
         decompressed here, so the step is skipped and later steps find the
-        plain file. A `.gz` file that is not in the record is ignored.
+        plain file. A `.gz` file that is not in the record is ignored. A
+        missing target that an earlier successful run deleted (clean_add)
+        also counts as made, since its inputs may be gone as well.
 
         Raises:
-            subprocess.CalledProcessError: if the file cannot be decompressed.
+            subprocess.CalledProcessError: If the file cannot be decompressed.
         """
         if os.path.exists(path):
             return True
         abspath = os.path.abspath(path)
+        if abspath in self._read_cleaned_record():
+            self.info(
+                "Target was deleted when an earlier run finished: `{}`. Skipping this step. "
+                "To make it again, start over with force=True (CLI: --force).".format(path)
+            )
+            return True
         if not os.path.isfile(abspath + ".gz") or abspath not in self._read_compressed_record():
             return False
         if not self.testmode:
@@ -2726,6 +2837,7 @@ class PipelineManager(object):
             os.path.abspath(f)
             for f in (
                 self.compressed_file,
+                self.cleaned_file,
                 self.pipeline_log_file,
                 self.pipeline_profile_file,
                 self.pipeline_stats_file,
@@ -2772,8 +2884,7 @@ class PipelineManager(object):
             os.remove(self.compressed_file)
 
     def _cleanup(self, dry_run: bool = False) -> None:
-        """
-        Cleans up (removes) intermediate files.
+        """Cleans up (removes) intermediate files.
 
         You can register intermediate files, which will be deleted automatically
         when the pipeline completes. This function deletes them,
@@ -2781,7 +2892,7 @@ class PipelineManager(object):
         pipeline succeeds, so you shouldn't need to call it from a pipeline.
 
         Args:
-            dry_run (bool): Set to True if you want to build a cleanup
+            dry_run: Set to True if you want to build a cleanup
                 script, but not actually delete the files.
         """
 
@@ -2819,6 +2930,7 @@ class PipelineManager(object):
                         if os.path.isfile(file):
                             self.debug("`rm {}`".format(file))
                             os.remove(os.path.join(file))
+                            self._record_cleaned(file)
                         elif os.path.isdir(file):
                             self.debug("`rmdir {}`".format(file))
                             os.rmdir(os.path.join(file))
@@ -2850,6 +2962,7 @@ class PipelineManager(object):
                             if os.path.isfile(file):
                                 self.debug("`rm {}`".format(file))
                                 os.remove(os.path.join(file))
+                                self._record_cleaned(file)
                             elif os.path.isdir(file):
                                 self.debug("`rmdir {}`".format(file))
                                 os.rmdir(os.path.join(file))
@@ -2905,36 +3018,13 @@ class PipelineManager(object):
                         + "\n- ".join(no_cleanup_script)
                     )
 
-    def _memory_usage(
-        self, pid: int | str = "self", category: str = "hwm", container: str | None = None
-    ) -> float | int:
-        """
-        Memory usage of the process in kilobytes.
+    def _memory_usage(self, pid: int | str = "self", category: str = "hwm") -> float | int:
+        """Memory usage of the process in kilobytes.
 
         Args:
-            pid (str): Process ID of process to check
-            category (str): Memory type to check. 'hwm' for high water mark.
+            pid: Process ID of process to check.
+            category: Memory type to check. 'hwm' for high water mark.
         """
-        if container:
-            # TODO: Put some debug output here with switch to Logger
-            # since this is relatively untested.
-            cmd = "docker stats " + container + " --format '{{.MemUsage}}' --no-stream"
-            mem_use_str = subprocess.check_output(cmd, shell=True).decode()
-
-            mem_num = re.findall(r"[\d\.]+", mem_use_str.split("/")[0])[0]
-            mem_scale = re.findall(r"[A-Za-z]+", mem_use_str.split("/")[0])[0]
-
-            mem_num = float(mem_num)
-            if mem_scale == "GiB":
-                return mem_num * 1e6
-            elif mem_scale == "MiB":
-                return mem_num * 1e3
-            elif mem_scale == "KiB":
-                return mem_num
-            else:
-                # What type is this?
-                return 0
-
         # Thanks Martin Geisler:
         status = None
         result = {"peak": 0, "rss": 0, "hwm": 0}
