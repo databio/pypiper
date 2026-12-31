@@ -67,8 +67,6 @@ Individual arguments that are understood and used by pypiper:
 - `-T, --testmode`: A dry run. Pypiper prints each command and writes it to the log, but runs nothing, and it skips follow functions. It does not change the pipeline's status flag, does not report `Time` or `Success`, and does not delete intermediate files. Results your pipeline reports itself with `report_result()` are still written.
 - `-C, --config`: Pypiper pipeline config yaml file.
 
-Old names, still accepted in 0.16 with a warning and removed in 0.17: `--recover` (use `--resume`), `-N, --new-start` (use `--force`) and `-F, --force-follow` (use `--always-follow`).
-
 Individual arguments just provided for convenience and standardization:
 - `-S, --sample-name`: name of the sample
 - `-I, --input`: primary input file (e.g. read1)
@@ -81,7 +79,7 @@ Individual arguments just provided for convenience and standardization:
 
 ## Pre-built collections of arguments added via `groups`:
 
-- pypiper: `resume`, `force`, `dirty`, `always-follow`, `testmode`, the old names above (until 0.17), and the logging options (`silent`, `verbosity`, `logdev`)
+- pypiper: `resume`, `force`, `dirty`, `always-follow`, `testmode`, and the logging options (`silent`, `verbosity`, `logdev`)
 - common: `input`, `sample-name`
 - config: `config`
 - checkpoint: `start-point`, `stop-before`, `stop-after`

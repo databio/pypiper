@@ -6,7 +6,7 @@ from argparse import ArgumentParser
 import pytest
 
 import pypiper
-from pypiper.exceptions import SubprocessError
+from pypiper.exceptions import PreviousRunError, SubprocessError
 
 NAME = "again"
 
@@ -59,22 +59,15 @@ def _completed_run(out: str) -> None:
     pm.stop_pipeline()
 
 
-def _log(pm: pypiper.PipelineManager) -> str:
-    with open(pm.pipeline_log_file) as f:
-        return f.read()
-
-
-def test_bare_run_after_previous_run_warns_and_reuses_results(tmp_path):
-    # pypiper 0.17 stops here with PreviousRunError.
+def test_bare_run_after_previous_run_stops_and_writes_nothing(tmp_path):
     out = str(tmp_path)
     _completed_run(out)
+    before = _snapshot(out)
 
-    pm = _manager(out)
-    _step(pm, out, "one")
-    pm.stop_pipeline()
+    with pytest.raises(PreviousRunError, match="--resume"):
+        _manager(out)
 
-    assert _count(os.path.join(out, "one.count")) == 1
-    assert "From pypiper 0.17 a run like this stops" in _log(pm)
+    assert _snapshot(out) == before
 
 
 def test_bare_run_ignores_another_pipelines_files(tmp_path):
@@ -135,7 +128,7 @@ def test_start_point_implies_resume(tmp_path):
     assert pm.resume
 
 
-def test_interrupted_run_continues_with_a_warning(tmp_path):
+def test_interrupted_run_needs_resume(tmp_path):
     out = str(tmp_path)
     pm = _manager(out)
     _step(pm, out, "one")
@@ -146,8 +139,10 @@ def test_interrupted_run_continues_with_a_warning(tmp_path):
     with pytest.raises(KeyboardInterrupt):
         pm._signal_term_handler(None, None)
 
-    # pypiper 0.17 needs -R here.
-    pm = _manager(out)
+    with pytest.raises(PreviousRunError):
+        _manager(out)
+
+    pm = _manager(out, cli=["-R"])
     _step(pm, out, "one")
     _step(pm, out, "two")
     pm.stop_pipeline()
@@ -176,30 +171,9 @@ def test_constructor_switch_survives_unset_cli_flag(tmp_path):
     assert _count(os.path.join(out, "one.count")) == 2
 
 
-def test_unknown_constructor_argument_warns(tmp_path):
-    with pytest.warns(FutureWarning, match="no_such_option"):
-        _manager(str(tmp_path), no_such_option=True)
-
-
-@pytest.mark.parametrize(
-    ("flag", "switch"),
-    [("--recover", "resume"), ("-N", "force"), ("--new-start", "force"), ("-F", "always_follow")],
-)
-def test_old_flags_turn_on_the_new_switch(tmp_path, flag, switch):
-    pm = _manager(str(tmp_path), cli=[flag])
-    assert {s for s in ("resume", "force", "always_follow") if getattr(pm, s)} == {switch}
-    pm.stop_pipeline()
-    assert "is deprecated and will be removed in pypiper 0.17" in _log(pm)
-
-
-@pytest.mark.parametrize(
-    ("old", "switch"),
-    [("recover", "resume"), ("new_start", "force"), ("force_follow", "always_follow")],
-)
-def test_old_constructor_names_turn_on_the_new_switch(tmp_path, old, switch):
-    with pytest.warns(DeprecationWarning, match=old):
-        pm = _manager(str(tmp_path), **{old: True})
-    assert {s for s in ("resume", "force", "always_follow") if getattr(pm, s)} == {switch}
+def test_unknown_constructor_argument_raises(tmp_path):
+    with pytest.raises(TypeError):
+        _manager(str(tmp_path), new_start=True)
 
 
 def _cleaned_run(out: str) -> None:
