@@ -75,14 +75,12 @@ class TestNGSTkWithNGSTools:
     def test_ngstk_with_custom_tools(self):
         """Test NGSTk with a mock pm that has custom tool paths."""
 
-        class MockConfig:
-            def __init__(self):
-                self.tools = {"samtools": "/opt/samtools/bin/samtools"}
-                self.parameters = {}
-
         class MockPM:
             def __init__(self):
-                self.config = MockConfig()
+                self.config = {
+                    "tools": {"samtools": "/opt/samtools/bin/samtools"},
+                    "parameters": {},
+                }
                 self.cores = 1
 
         pm = MockPM()
@@ -127,21 +125,6 @@ def test_count_reads_in_peaks_builds_command_for_each_tool():
     )
     with pytest.raises(ValueError):
         tk.count_reads_in_peaks("reads.bam", "peaks.bed", tool="bedtools")
-
-
-def test_old_frip_methods_build_the_same_commands():
-    """The names removed in 0.17 must count reads exactly as before."""
-    import pytest
-
-    tk = NGSTk()
-    tk.tools.sambamba = "sambamba"
-    with pytest.warns(DeprecationWarning, match="simple_frip"):
-        assert tk.simple_frip("r.bam", "p.bed", 2) == "samtools view -@ 2 -c -L p.bed r.bam"
-    with pytest.warns(DeprecationWarning, match="calculate_frip"):
-        assert (
-            tk.calculate_frip("r.bam", "p.bed", "out.txt", 2)
-            == "sambamba view -t 2 -c -L p.bed r.bam > out.txt"
-        )
 
 
 def test_macs2_genome_size_accepts_names_and_numbers():

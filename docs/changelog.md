@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.17.0] -- unreleased
+This release removes everything 0.16 deprecated. A pipeline that runs on 0.16 with no warnings runs on 0.17 unchanged.
+
+### Changed
+- Running a pipeline again needs an explicit choice ([#227](https://github.com/databio/pypiper/issues/227)). When a pipeline finds its own previous run in the output folder and was given neither `--resume` nor `--force`, it stops before it writes anything and raises `PreviousRunError`. A run stopped by SIGINT or SIGTERM is a previous run like any other and needs `--resume`. A job that is waiting on a lock still moves on when the lock's owner is interrupted.
+- `PipelineManager` raises `TypeError` on a keyword argument it does not know.
+- `pm.config` is a plain dictionary. Reading it as attributes, such as `pm.config.tools.samtools`, raises `AttributeError`. Declare the config with `Section` classes and `pm.load_config()`, or read `pm.config["tools"]`.
+
+### Removed
+- `--recover` and the `recover` argument of `PipelineManager`. Use `--resume` / `resume`.
+- `--new-start` / `-N` and the `new_start` argument and attribute of `PipelineManager`. Use `--force` / `force`.
+- `--force-follow` / `-F` and the `force_follow` argument and attribute of `PipelineManager`. Use `--always-follow` / `always_follow`.
+- `NGSTk.calc_frip()`, `simple_frip()` and `calculate_frip()`. Use `count_reads_in_peaks()`.
+- `NGSTk.bam2fastq()`. Use `bam_to_fastq()`.
+- `EchoDict`.
+
 ## [0.16.0] -- unreleased
 This is a transition release. It adds new ways of doing things and keeps the old ones working, each with a warning that says what replaces it. pypiper 0.17 removes the old ways. A pipeline that runs on 0.16 with no warnings also runs on 0.17.
 

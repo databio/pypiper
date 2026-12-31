@@ -10,7 +10,7 @@ from typing import Any
 from yacman import load_yaml
 
 from .exceptions import UnsupportedFiletypeException
-from .utils import _warn_deprecated, is_fastq, is_gzipped_fastq, is_sam_or_bam
+from .utils import is_fastq, is_gzipped_fastq, is_sam_or_bam
 
 __all__ = ["NGSTk", "NGSTools"]
 
@@ -80,35 +80,15 @@ class NGSTk:
     def __init__(self, config_file: str | None = None, pm: Any = None) -> None:
         self.pm = pm
 
-        # Determine tools config from pm, config_file, or empty
+        # Config comes from the pipeline manager, a config file, or nothing.
         if pm is not None and pm.config is not None:
-            # pm.config may be EchoDict or dict - handle both
-            if hasattr(pm.config, "tools"):
-                tools_cfg = pm.config.tools
-                tools_config = dict(tools_cfg) if tools_cfg else {}
-            elif isinstance(pm.config, dict):
-                tools_config = pm.config.get("tools", {})
-            else:
-                tools_config = {}
+            config = pm.config
         elif config_file is not None:
-            loaded = load_yaml(config_file)
-            tools_config = loaded.get("tools", {}) if loaded else {}
+            config = load_yaml(config_file) or {}
         else:
-            tools_config = {}
-
-        self.tools = NGSTools(tools_config)
-
-        # Load parameters as a plain dict (no echo needed)
-        if pm is not None and pm.config is not None:
-            if hasattr(pm.config, "parameters"):
-                params = pm.config.parameters
-                self.parameters = dict(params) if params else {}
-            elif isinstance(pm.config, dict):
-                self.parameters = pm.config.get("parameters", {})
-            else:
-                self.parameters = {}
-        else:
-            self.parameters = {}
+            config = {}
+        self.tools = NGSTools(config.get("tools"))
+        self.parameters = config.get("parameters") or {}
 
         # If pigz is available, use that. Otherwise, default to gzip.
         if (
@@ -190,49 +170,6 @@ class NGSTk:
         cmd += " OUTPUT=" + out_file
         cmd += " METRICS_FILE=" + metrics_file
         cmd += " REMOVE_DUPLICATES=" + remove_duplicates
-        return cmd
-
-    def simple_frip(self, input_bam: str, input_bed: str, threads: int = 4) -> str:
-        """Deprecated: use count_reads_in_peaks(). Removed in pypiper 0.17."""
-        _warn_deprecated("NGSTk.simple_frip()", "NGSTk.count_reads_in_peaks()")
-        return self.count_reads_in_peaks(input_bam, input_bed, threads)
-
-    def calc_frip(self, input_bam: str, input_bed: str, threads: int = 4) -> str:
-        """Deprecated: use count_reads_in_peaks(). Removed in pypiper 0.17.
-
-        Runs the count and returns it as text, as it did before 0.16.
-        """
-        _warn_deprecated("NGSTk.calc_frip()", "int(pm.checkprint(ngstk.count_reads_in_peaks()))")
-        cmd = self.count_reads_in_peaks(input_bam, input_bed, threads)
-        return subprocess.check_output(cmd, shell=True).decode().strip()
-
-    def calculate_frip(self, input_bam: str, input_bed: str, output: str, cpus: int = 4) -> str:
-        """Deprecated: use count_reads_in_peaks(). Removed in pypiper 0.17."""
-        _warn_deprecated(
-            "NGSTk.calculate_frip()",
-            'NGSTk.count_reads_in_peaks(bam, bed, tool="sambamba") + " > " + output',
-        )
-        return (
-            self.count_reads_in_peaks(input_bam, input_bed, cpus, tool="sambamba") + " > " + output
-        )
-
-    def bam2fastq(
-        self,
-        input_bam: str,
-        output_fastq: str,
-        output_fastq2: str | None = None,
-        unpaired_fastq: str | None = None,
-    ) -> str:
-        """Deprecated: use bam_to_fastq(). Removed in pypiper 0.17."""
-        _warn_deprecated("NGSTk.bam2fastq()", "NGSTk.bam_to_fastq()")
-        self._ensure_folders(output_fastq, output_fastq2, unpaired_fastq)
-        cmd = self.tools.java + " -Xmx" + self.pm.javamem
-        cmd += " -jar " + self.tools.picard + " SamToFastq"
-        cmd += " INPUT={0}".format(input_bam)
-        cmd += " FASTQ={0}".format(output_fastq)
-        if output_fastq2 is not None and unpaired_fastq is not None:
-            cmd += " SECOND_END_FASTQ={0}".format(output_fastq2)
-            cmd += " UNPAIRED_FASTQ={0}".format(unpaired_fastq)
         return cmd
 
     def bam_to_fastq(self, bam_file: str, out_fastq_pre: str, paired_end: bool) -> str:

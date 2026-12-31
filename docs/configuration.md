@@ -69,8 +69,8 @@ What pypiper checks:
 - **`ToolParams`** reads a tool's `params:` block. Any `Section` can be nested the same way, for a group of settings under one key.
 - The type after the colon is only a label. Pypiper does not check it.
 
-## The old way: reading `pm.config` directly
+## Reading `pm.config` directly
 
-`pm.config` holds the whole file as a dictionary. Older pipelines read settings from it as attributes, such as `pm.config.tools.samtools`. This still works in pypiper 0.16, with a warning, and pypiper 0.17 removes it. It also hides mistakes: a setting that is missing from the file comes back as its own name, so a typo like `pm.config.tools.samtols` gives the text `samtols` instead of an error.
+`pm.config` holds the whole file as a plain dictionary, such as `pm.config["tools"]["samtools"]`. Pypiper checks nothing about it.
 
-To move a pipeline to the new way, list the settings it reads on `Section` classes as shown above, and replace `pm.config.tools.samtools` with `tools.samtools`. Reading `pm.config` as a dictionary, such as `pm.config["tools"]`, is not deprecated.
+Before pypiper 0.17, pipelines could read it as attributes, such as `pm.config.tools.samtools`, and a missing setting came back as its own name. Pypiper 0.17 removed that; such code now fails with `AttributeError`. To move a pipeline over, list the settings it reads on `Section` classes as shown above, and replace `pm.config.tools.samtools` with `tools.samtools`.

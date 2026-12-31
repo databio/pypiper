@@ -3,7 +3,6 @@
 import os
 import re
 import sys
-import warnings
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from inspect import getfullargspec as get_fun_sig
 from shlex import split
@@ -484,26 +483,6 @@ def _clear_flags(pm: Any, flag_names: str | list[str] | None = None) -> list[str
     return removed
 
 
-# Old names of PipelineManager's on/off switches, kept with a warning until 0.17.
-_RENAMED_SWITCHES = {"recover": "resume", "new_start": "force", "force_follow": "always_follow"}
-
-
-def _warn_deprecated(old: str, new: str, stacklevel: int = 3) -> None:
-    """Warn that a name is deprecated and say what replaces it.
-
-    Args:
-        old: The deprecated name, as the caller wrote it.
-        new: What to use instead.
-        stacklevel: Frame the warning points at; the default is the caller
-            of the function that calls this one.
-    """
-    warnings.warn(
-        f"{old} is deprecated and will be removed in pypiper 0.17. Use {new} instead.",
-        DeprecationWarning,
-        stacklevel=stacklevel,
-    )
-
-
 def _find_previous_run(
     flag_dir: str,
     flag_pipeline_name: str,
@@ -900,7 +879,6 @@ def _determine_args(
     # Define the argument groups.
     args_by_group = {
         "pypiper": ["resume", "force", "dirty", "always-follow", "testmode"]
-        + ["recover", "new-start", "force-follow"]  # old names, removed in 0.17
         + [*LOGGING_CLI_OPTDATA],
         "config": ["config"],
         "checkpoint": ["start-point", "stop-before", "stop-after"],
@@ -1007,10 +985,6 @@ def _add_args(parser: Any, args: list[str], required: list[str] | None) -> Any:
             {"action": "store_true", "help": "Don't auto-delete intermediate files"},
         ),
         "always-follow": {"action": "store_true", "help": "Always run 'follow' commands"},
-        # Old names, kept with a warning until pypiper 0.17.
-        "recover": {"action": "store_true", "help": "Deprecated: use --resume"},
-        "new-start": ("-N", {"action": "store_true", "help": "Deprecated: use --force"}),
-        "force-follow": ("-F", {"action": "store_true", "help": "Deprecated: use --always-follow"}),
         "start-point": {"help": "Name of pipeline stage at which to begin"},
         "stop-before": {
             "help": "Name of pipeline stage at which to stop (exclusive, i.e. not run)"
