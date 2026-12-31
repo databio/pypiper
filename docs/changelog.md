@@ -16,6 +16,9 @@
 
 - The `NGSTk` counting functions now all return an integer: `count_lines()`, `count_lines_zip()`, `count_reads()`, `count_mapped_reads()`, `count_flag_reads()`, `count_uniquelymapping_reads()` and `count_concordant()`. Before, most returned the count as text, and `count_reads()` returned a float for FASTQ files. Code that wrapped the result in `int()` keeps working.
 
+### Deprecated
+- Reading `pm.config` as attributes, such as `pm.config.tools.samtools`. Reading a setting this way now gives a `DeprecationWarning`. A key that is not set, which pypiper fills with the key's own name, now gives a `FutureWarning`, because that hides typos and missing settings. Both will be removed in 0.17. Declare the config with `Section` classes and `pm.load_config()` instead (see Added). Reading `pm.config` as a dictionary, such as `pm.config["tools"]`, stays.
+
 ### Fixed
 - The on/off arguments of `PipelineManager` (`dirty`, `resume`, `force`, `always_follow`, `testmode`) are no longer switched off when `args` is also passed and the matching command-line flag was not given.
 - Test mode no longer writes checkpoint files, which made a later real run skip those stages.
