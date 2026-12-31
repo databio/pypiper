@@ -1,84 +1,76 @@
 # Pipeline configuration files
 
-If you write a pipeline config file in `yaml` format and name it the same thing as the pipeline (but replacing `.py` with `.yaml`), pypiper will automatically load and provide access to these configuration options, and make it possible to pass customized config files on the command line. This is very useful for tweaking a pipeline for a similar project with slightly different parameters, without having to re-write the pipeline.
+A pipeline config file holds the settings that are not about the input sample: paths to tools, reference resources, and the flags passed to each tool. Keeping them in a file lets you adjust a pipeline for a similar project without changing its code.
 
-It's easy: just load the `PipelineManager` with `args` (as described in [command-line arguments](cli.md)), and you have access to the config file automatically in in `pipeline.config`.
+## Loading the file
 
-For example, in `myscript.py` you write:
+Add pypiper's `config` argument and pass the parsed arguments to `PipelineManager`:
 
-```{python}
+```python
 parser = pypiper.add_pipeline_args(parser, args=["config"])
-pipeline = pypiper.PipelineManager(name="my_pipeline", outfolder=outfolder, \
-					args = parser)
+args = parser.parse_args()
+pm = pypiper.PipelineManager(name="my_pipeline", outfolder=outfolder, args=args)
 ```
 
-And in the same folder, you include `myscript.yaml`:
+Pypiper loads the `yaml` file that has the same name as the pipeline script, so `my_pipeline.yaml` for `my_pipeline.py`. A user can pass a different file with `-C` / `--config`.
 
+## Declaring the settings your pipeline uses
 
+A pipeline lists the settings it expects on small classes, one for each section of the file. By convention the sections are `tools`, `parameters` and `resources`, but you can add others.
 
-	my_section:
-	  setting1: True
-	  setting2: 15
+`my_pipeline.yaml`:
 
-Then you can access these settings automatically in your script using:
-
-
-
-	pipeline.config.my_section.setting1
-	pipeline.config.my_section.setting2
-
-
-This `yaml` file is useful for any parameters *not related to the input Sample* (which should be passed on the command-line). By convention, for consistency across pipelines, we use sections called `tools`, `resources`, and `parameters`, but the developer has the freedom to add other sections/variables as needed.
-
-Here's a more realist example pipeline configuration file:
-
-
-```{yaml}
-# paths to required tools
+```yaml
 tools:
-  java:  "/home/user/.local/tools/java"
-  trimmomatic:  "/home/user/.local/tools/trimmomatic.jar"
-  fastqc:  "fastqc"
-  samtools:  "samtools"
-  bsmap:  "/home/user/.local/tools/bsmap"
-  split_reads:  "/home/user/.local/tools/split_reads.py"
+  samtools: samtools
+  bowtie2: /home/user/tools/bowtie2
 
-# paths to reference genomes, adapter files, and other required shared data
-resources:
-  resources: "/data/groups/lab_bock/shared/resources"
-  genomes: "/data/groups/lab_bock/shared/resources/genomes/"
-  adapters: "/data/groups/lab_bock/shared/resources/adapters/"
-
-# parameters passed to bioinformatic tools, subclassed by tool
 parameters:
-  trimmomatic:
-    quality_encoding: "phred33"
-    threads: 30
-    illuminaclip:
-      adapter_fasta: "/home/user/.local/tools/resources/cpgseq_adapter.fa"
-      seed_mismatches: 2
-      palindrome_clip_threshold: 40
-      simple_clip_threshold: 7
-    slidingwindow:
-      window_size: 4
-      required_quality: 15
-    maxinfo:
-      target_length: 17
-      strictness: 0.5
-    minlen:
-      min_length: 17
-  bsmap:
-    seed_size: 12
-    mismatches_allowed_for_background: 0.10
-    mismatches_allowed_for_left_splitreads: 0.06
-    mismatches_allowed_for_right_splitreads: 0.00
-    equal_best_hits: 100
-    quality_threshold: 15
-    quality_encoding: 33
-    max_number_of_Ns: 3
-    processors: 8
-    random_number_seed: 0
-    map_to_strands: 0
+  bowtie2:
+    params: "--very-sensitive -X 2000"
+
+resources:
+  blacklist: /data/resources/hg38_blacklist.bed
 ```
 
+`my_pipeline.py`:
 
+```python
+from pypiper import Section, ToolParams
+
+
+class Tools(Section):
+    samtools: str
+    bowtie2: str
+
+
+class Parameters(Section):
+    bowtie2: ToolParams
+
+
+class Resources(Section):
+    genome_index: str
+    blacklist: str | None = None
+
+
+tools = pm.load_config(Tools, "tools")
+param = pm.load_config(Parameters, "parameters")
+res = pm.load_config(Resources, "resources")
+res.genome_index = args.genome_index
+
+cmd = f"{tools.bowtie2} {param.bowtie2.params} -x {res.genome_index} ..."
+```
+
+What pypiper checks:
+
+- **A setting in the file that the class does not list** stops the pipeline at `load_config()` with a `ConfigError`, such as `tools: unknown keys: bowtie2`. A typo in the file cannot pass unnoticed.
+- **A setting with no default is required.** It can come from the file, or the pipeline can set it after loading, as `res.genome_index` is set from a command-line argument above. Before it runs the first command, pypiper checks that every required setting has a value. If one does not, it stops with a `ConfigError` that names it, such as `config keys not set: resources.genome_index`.
+- **A setting with a default**, such as `blacklist: str | None = None`, is optional.
+- **`ToolParams`** reads a tool's `params:` block. Any `Section` can be nested the same way, for a group of settings under one key.
+- The type after the colon is only a label. Pypiper does not check it.
+
+## The old way: reading `pm.config` directly
+
+`pm.config` holds the whole file as a dictionary. Older pipelines read settings from it as attributes, such as `pm.config.tools.samtools`. This still works in pypiper 0.16, with a warning, and pypiper 0.17 removes it. It also hides mistakes: a setting that is missing from the file comes back as its own name, so a typo like `pm.config.tools.samtols` gives the text `samtols` instead of an error.
+
+To move a pipeline to the new way, list the settings it reads on `Section` classes as shown above, and replace `pm.config.tools.samtools` with `tools.samtools`. Reading `pm.config` as a dictionary, such as `pm.config["tools"]`, is not deprecated.
