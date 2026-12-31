@@ -1,8 +1,9 @@
-"""Shared utilities"""
+"""Shared utilities."""
 
 import os
 import re
 import sys
+import warnings
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from inspect import getfullargspec as get_fun_sig
 from shlex import split
@@ -270,7 +271,7 @@ def check_all_commands(
         return True
     if handle is None:
 
-        def handle(res):
+        def handle(res: Any) -> None:
             if isinstance(res, Exception):
                 raise res
             print("Command check result: {}".format(res))
@@ -332,7 +333,7 @@ def determine_uncallable(
             )
         if accumulate:
 
-            def finalize(cmd):
+            def finalize(cmd: str) -> str:
                 for p, t in transformations:
                     if p(cmd):
                         cmd = t(cmd)
@@ -345,7 +346,7 @@ def determine_uncallable(
                     "effects may lead to nondeterministic behavior."
                 )
 
-            def finalize(cmd):
+            def finalize(cmd: str) -> str:
                 print("Transformations: {}".format(transformations))
                 for p, t in transformations:
                     if p(cmd):
@@ -354,7 +355,7 @@ def determine_uncallable(
 
     else:
 
-        def finalize(cmd):
+        def finalize(cmd: str) -> str:
             return cmd
 
     return [
@@ -481,6 +482,56 @@ def _clear_flags(pm: Any, flag_names: str | list[str] | None = None) -> list[str
             print("Removed existing flag: '{}'".format(path_flag_file))
             removed.append(f)
     return removed
+
+
+# Old names of PipelineManager's on/off switches, kept with a warning until 0.17.
+_RENAMED_SWITCHES = {"recover": "resume", "new_start": "force", "force_follow": "always_follow"}
+
+
+def _warn_deprecated(old: str, new: str, stacklevel: int = 3) -> None:
+    """Warn that a name is deprecated and say what replaces it.
+
+    Args:
+        old: The deprecated name, as the caller wrote it.
+        new: What to use instead.
+        stacklevel: Frame the warning points at; the default is the caller
+            of the function that calls this one.
+    """
+    warnings.warn(
+        f"{old} is deprecated and will be removed in pypiper 0.17. Use {new} instead.",
+        DeprecationWarning,
+        stacklevel=stacklevel,
+    )
+
+
+def _find_previous_run(
+    flag_dir: str,
+    flag_pipeline_name: str,
+    record_identifier: str,
+    profile_file: str,
+) -> list[str]:
+    """Look for files left by a previous run of one pipeline.
+
+    Only the pipeline's own files count: its status flag and its profile
+    file. Other files in the folder are ignored, because several pipelines
+    often share one output folder.
+
+    Args:
+        flag_dir: Folder that holds the pipeline's status flag files.
+        flag_pipeline_name: Pipeline name used in the flag file names.
+        record_identifier: Record (sample) name used in the flag file names.
+        profile_file: Path to the pipeline's profile file.
+
+    Returns:
+        Paths of the files found; empty if there is no previous run.
+    """
+    candidates = [
+        os.path.join(
+            flag_dir, "{}_{}_{}".format(flag_pipeline_name, record_identifier, _flag_name(f))
+        )
+        for f in FLAGS
+    ] + [profile_file]
+    return [path for path in candidates if os.path.isfile(path)]
 
 
 def _flag_name(status: str) -> str:
@@ -848,7 +899,8 @@ def _determine_args(
 
     # Define the argument groups.
     args_by_group = {
-        "pypiper": ["recover", "new-start", "dirty", "force-follow", "testmode"]
+        "pypiper": ["resume", "force", "dirty", "always-follow", "testmode"]
+        + ["recover", "new-start", "force-follow"]  # old names, removed in 0.17
         + [*LOGGING_CLI_OPTDATA],
         "config": ["config"],
         "checkpoint": ["start-point", "stop-before", "stop-after"],
@@ -939,28 +991,26 @@ def _add_args(parser: Any, args: list[str], required: list[str] | None) -> Any:
             "-T",
             {"action": "store_true", "help": "Only print commands, don't run"},
         ),
-        "recover": (
+        "resume": (
             "-R",
             {
                 "action": "store_true",
-                "help": "Overwrite locks to recover from previous failed run",
+                "help": "Continue a previous run: reuse finished results and clear old locks",
             },
         ),
-        "new-start": (
-            "-N",
-            {
-                "action": "store_true",
-                "help": "Overwrite all results to start a fresh run",
-            },
-        ),
+        "force": {
+            "action": "store_true",
+            "help": "Start over and overwrite existing results",
+        },
         "dirty": (
             "-D",
             {"action": "store_true", "help": "Don't auto-delete intermediate files"},
         ),
-        "force-follow": (
-            "-F",
-            {"action": "store_true", "help": "Always run 'follow' commands"},
-        ),
+        "always-follow": {"action": "store_true", "help": "Always run 'follow' commands"},
+        # Old names, kept with a warning until pypiper 0.17.
+        "recover": {"action": "store_true", "help": "Deprecated: use --resume"},
+        "new-start": ("-N", {"action": "store_true", "help": "Deprecated: use --force"}),
+        "force-follow": ("-F", {"action": "store_true", "help": "Deprecated: use --always-follow"}),
         "start-point": {"help": "Name of pipeline stage at which to begin"},
         "stop-before": {
             "help": "Name of pipeline stage at which to stop (exclusive, i.e. not run)"

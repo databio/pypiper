@@ -10,7 +10,7 @@ Pypiper is compute-agnostic. You run it wherever you want. If you want a nice wa
 
 ## What does it mean for a sample to be in the "waiting" state?
 
-Waiting means `pypiper` encountered a file lock, but no recovery flag. So the pipeline thinks a process (from another run or another process) is currently writing that file. It periodically checks for the lock file to disappear, and assumes that the other process will unlock the file when finished. If you are sure there's not another process writing to that file, you can get `pypiper` to continue by deleting the corresponding `lock` file. In the future, you can use `pypiper's` recover mode (`-R`) to automatically restart a process when a `lock` file is found, instead of waiting.
+Waiting means `pypiper` encountered a file lock, but no recovery flag. So the pipeline thinks a process (from another run or another process) is currently writing that file. It periodically checks for the lock file to disappear, and assumes that the other process will unlock the file when finished. If you are sure there's not another process writing to that file, you can get `pypiper` to continue by deleting the corresponding `lock` file. If the lock was left by a failed run, run the pipeline again with `--resume`: it clears old locks and runs the failed command again, instead of waiting. See [Running a pipeline again](running-again.md).
 
 ## What is the 'elapsed time' in output?
 

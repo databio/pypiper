@@ -28,12 +28,6 @@ Why is this useful? The major use cases are QC checks and reporting results. We 
 
 *Follow functions* let you avoid running unnecessary processes repeatedly in the event that you restart your pipeline multiple times (for instance, while debugging later steps in the pipeline).
 
-## The `container` argument
-
-Deprecated: this argument and `get_container()` will be removed in 0.16. To run tools in containers, use [bulker](https://bulker.io) or run the whole pipeline inside a container.
-
-If you specify the ID of a running container here, `pypiper` runs the command inside it with `docker exec`.
-
 ## The `shell` argument: Python subprocess types
 
 Since Pypiper runs all your commands from within python (using the `subprocess` python module), it's nice to be aware of the two types of processes that `subprocess` allows: **direct processes** and **shell processes**. 

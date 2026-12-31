@@ -155,8 +155,8 @@ def test_checkpoint_files_with_relative_outfolder(pl_name, tmpdir, monkeypatch):
     assert not os.path.exists(os.path.join("relative_out", "relative_out"))
 
 
-def test_new_start_reruns_checkpointed_stages(pl_name, tmpdir):
-    """With new_start, a Pipeline reruns stages that have checkpoint files."""
+def test_force_reruns_checkpointed_stages(pl_name, tmpdir):
+    """With force, a Pipeline reruns stages that have checkpoint files."""
     pipeline = get_pipeline(pl_name, tmpdir.strpath)
     pipeline.run()
     assert len(pipeline.functions) == len(fetch_checkpoint_files(pipeline.manager))
@@ -164,6 +164,6 @@ def test_new_start_reruns_checkpointed_stages(pl_name, tmpdir):
     pipeline.run()
     assert [] == pipeline.executed
 
-    pipeline.manager.new_start = True
+    pipeline.manager.force = True
     pipeline.run()
     assert [f.__name__ for f in pipeline.functions] == [s.name for s in pipeline.executed]

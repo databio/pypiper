@@ -6,7 +6,7 @@ Pipelines are simple both to use and to develop. A pypiper pipeline is nothing m
 
 ![](img/restartability.svg) **Restartability**
 
-Commands check for their targets and only run if the target needs to be created. This provides computational advantages, and also means the pipeline will pick up where it left off in case it needs to be restarted or extended.
+Commands check for their targets and only run if the target needs to be created. This provides computational advantages, and also means the pipeline will pick up where it left off in case it needs to be restarted or extended (see [Running a pipeline again](running-again.md)).
 
 ![](img/protection.svg) **File integrity protection**
 
@@ -34,4 +34,4 @@ Pypiper closes pipelines gracefully on interrupt or termination signals, convert
 
 ![](img/recovery.svg) **Dynamic recovery**
 
-If a job is interrupted (with SIGINT or SIGTERM), either from a user or by a cluster resource manager, pypiper will set a `dynamic recovery` flag. The next time the run is started, it will automatically pick up where it left off. This makes pypiper pipelines `automatically pre-emption ready`, so they can be immediately deployed on servers where jobs may be preempted.
+If a job is interrupted (with SIGINT or SIGTERM), either from a user or by a cluster resource manager, pypiper will set a `dynamic recovery` flag. The next time the run is started, it will automatically pick up where it left off, with no need for `--resume`. This makes pypiper pipelines `automatically pre-emption ready`, so they can be immediately deployed on servers where jobs may be preempted.

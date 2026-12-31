@@ -1,10 +1,11 @@
-"""Custom pypiper exceptions"""
+"""Custom pypiper exceptions."""
 
 from typing import Any
 
 __all__ = [
     "PipelineError",
     "PipelineHalt",
+    "PreviousRunError",
     "IllegalPipelineDefinitionError",
     "IllegalPipelineExecutionError",
     "MissingCheckpointError",
@@ -23,7 +24,9 @@ class PipelineError(Exception):
 class SubprocessError(Exception):
     """Error from a failed subprocess call."""
 
-    def __init__(self, msg="", returncode=None, cmd=None):
+    def __init__(
+        self, msg: str = "", returncode: int | None = None, cmd: str | None = None
+    ) -> None:
         self.returncode = returncode
         self.cmd = cmd
         super().__init__(msg)
@@ -39,6 +42,27 @@ class IllegalPipelineExecutionError(PipelineError):
     pass
 
 
+class PreviousRunError(PipelineError):
+    """A previous run of this pipeline exists and no choice was made about it."""
+
+    def __init__(self, pipeline_name: str, outfolder: str, found: list[str]) -> None:
+        msg = (
+            "Found a previous run of pipeline '{name}' in '{outfolder}':\n"
+            "{found}\n"
+            "Nothing was changed. Choose how to run again:\n"
+            "  resume=True (CLI: --resume or -R): continue the previous run. Use this after "
+            "a failure or an interruption. Finished results are reused as they are and old "
+            "locks are cleared.\n"
+            "  force=True (CLI: --force): start over and overwrite existing results. Use this "
+            "if settings, inputs or pipeline code changed since the previous run.".format(
+                name=pipeline_name,
+                outfolder=outfolder,
+                found="\n".join("  " + f for f in found),
+            )
+        )
+        super().__init__(msg)
+
+
 class MissingCheckpointError(Exception):
     """Represent case of expected but absent checkpoint file."""
 
@@ -48,7 +72,7 @@ class MissingCheckpointError(Exception):
             "This checkpoint file is created when the '{checkpoint}' stage completes successfully. "
             "The stage may not have been run yet, or its output was deleted. "
             "To re-run from this stage, use start_point='{checkpoint}' or re-run the full pipeline "
-            "with new_start=True (CLI: -N).".format(checkpoint=checkpoint, filepath=filepath)
+            "with force=True (CLI: --force).".format(checkpoint=checkpoint, filepath=filepath)
         )
         super(MissingCheckpointError, self).__init__(msg)
 
@@ -82,8 +106,7 @@ class UnknownPipelineStageError(Exception):
 
 
 class PipelineHalt(Exception):
-    """
-    Execution-stopping exception for halting a pipeline.
+    """Execution-stopping exception for halting a pipeline.
 
     This is useful for stopping execution of a truly script-like pipeline.
     That is, a pipeline that doesn't bundle/define stages or wrap run() calls
