@@ -129,6 +129,21 @@ def test_count_reads_in_peaks_builds_command_for_each_tool():
         tk.count_reads_in_peaks("reads.bam", "peaks.bed", tool="bedtools")
 
 
+def test_old_frip_methods_build_the_same_commands():
+    """The names removed in 0.17 must count reads exactly as before."""
+    import pytest
+
+    tk = NGSTk()
+    tk.tools.sambamba = "sambamba"
+    with pytest.warns(DeprecationWarning, match="simple_frip"):
+        assert tk.simple_frip("r.bam", "p.bed", 2) == "samtools view -@ 2 -c -L p.bed r.bam"
+    with pytest.warns(DeprecationWarning, match="calculate_frip"):
+        assert (
+            tk.calculate_frip("r.bam", "p.bed", "out.txt", 2)
+            == "sambamba view -t 2 -c -L p.bed r.bam > out.txt"
+        )
+
+
 def test_macs2_genome_size_accepts_names_and_numbers():
     """The -g value comes from the name table, or is the number given."""
     import pytest

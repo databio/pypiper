@@ -42,9 +42,10 @@ from .echo_dict import EchoDict
 
 __version__ = version("piper")
 __pipestat_version__ = version("pipestat")
-from .exceptions import PipelineHalt, PreviousRunError, SubprocessError
+from .exceptions import PipelineHalt, SubprocessError
 from .flags import *
 from .utils import (
+    _RENAMED_SWITCHES,
     CHECKPOINT_SPECIFICATIONS,
     _check_shell,
     _checkpoint_filepath,
@@ -57,6 +58,7 @@ from .utils import (
     _make_lock_name,
     _parse_cmd,
     _pipeline_filepath,
+    _warn_deprecated,
     logger_via_cli,
     result_formatter_markdown,
 )
@@ -184,12 +186,31 @@ class PipelineManager(object):
         pipestat_kwargs: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> None:
-        # A keyword pypiper does not know would be dropped without a word, and
-        # the pipeline would then run differently from what was asked.
+        # Old names of the on/off switches, from the constructor or the command
+        # line, still work with a warning. pypiper 0.17 removes them.
+        old_switches = set()
+        cli_values = vars(args) if args else {}
+        notices = []
+        for old, new in _RENAMED_SWITCHES.items():
+            if kwargs.pop(old, False):
+                _warn_deprecated(f"PipelineManager({old}=True)", f"{new}=True")
+                old_switches.add(new)
+            if cli_values.get(old):
+                old_flag, new_flag = "--" + old.replace("_", "-"), "--" + new.replace("_", "-")
+                notices.append(
+                    f"{old_flag} is deprecated and will be removed in pypiper 0.17. "
+                    f"Use {new_flag} instead."
+                )
+                old_switches.add(new)
+        # A keyword pypiper does not know is dropped, so the pipeline may run
+        # differently from what was asked. pypiper 0.17 makes this an error.
         unknown = sorted(set(kwargs) - set(CHECKPOINT_SPECIFICATIONS))
         if unknown:
-            raise TypeError(
-                "PipelineManager got unknown argument(s): {}".format(", ".join(unknown))
+            warnings.warn(
+                "PipelineManager ignored unknown argument(s): {}. pypiper 0.17 will "
+                "raise TypeError for these.".format(", ".join(unknown)),
+                FutureWarning,
+                stacklevel=2,
             )
 
         # Params defines the set of options that could be updated via
@@ -205,6 +226,8 @@ class PipelineManager(object):
             "always_follow": always_follow,
             "testmode": testmode,
         }
+        for new in old_switches:
+            switches[new] = True
 
         # Establish default params
         params = {
@@ -298,7 +321,21 @@ class PipelineManager(object):
                 profile_file=self.pipeline_profile_file,
             )
             if found:
-                raise PreviousRunError(self.name, self.outfolder, found)
+                # pypiper 0.17 raises PreviousRunError here. Until then the run
+                # goes on as before, reusing finished results, with a warning.
+                notices.append(
+                    "Found a previous run of pipeline '{name}' in '{outfolder}':\n{found}\n"
+                    "Continuing it as before, reusing finished results. From pypiper 0.17 "
+                    "a run like this stops instead. Choose how to run again:\n"
+                    "  resume=True (CLI: --resume or -R): continue the previous run. "
+                    "Finished results are reused as they are and old locks are cleared.\n"
+                    "  force=True (CLI: --force): start over and overwrite existing "
+                    "results.".format(
+                        name=self.name,
+                        outfolder=self.outfolder,
+                        found="\n".join("  " + f for f in found),
+                    )
+                )
 
         # Set up logger
         logger_kwargs = logger_kwargs or {}
@@ -523,6 +560,8 @@ class PipelineManager(object):
 
         self.start_pipeline(args, multi)
 
+        for notice in notices:
+            self.warning(notice)
         if self.overwrite_locks and previous_status == RUN_FLAG:
             self.warning(
                 "The previous run's status is 'running'. Its lock files will be cleared. "
@@ -885,6 +924,28 @@ class PipelineManager(object):
             _flag_name(status or self.status),
         )
         return _pipeline_filepath(self, filename=flag_file_name)
+
+    @property
+    def new_start(self) -> bool:
+        """Deprecated: use force. Removed in pypiper 0.17."""
+        _warn_deprecated("PipelineManager.new_start", "PipelineManager.force")
+        return self.force
+
+    @new_start.setter
+    def new_start(self, value: bool) -> None:
+        _warn_deprecated("PipelineManager.new_start", "PipelineManager.force")
+        self.force = bool(value)
+
+    @property
+    def force_follow(self) -> bool:
+        """Deprecated: use always_follow. Removed in pypiper 0.17."""
+        _warn_deprecated("PipelineManager.force_follow", "PipelineManager.always_follow")
+        return self.always_follow
+
+    @force_follow.setter
+    def force_follow(self, value: bool) -> None:
+        _warn_deprecated("PipelineManager.force_follow", "PipelineManager.always_follow")
+        self.always_follow = bool(value)
 
     ###################################
     # Process calling functions

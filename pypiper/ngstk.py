@@ -10,7 +10,7 @@ from typing import Any
 from yacman import load_yaml
 
 from .exceptions import UnsupportedFiletypeException
-from .utils import is_fastq, is_gzipped_fastq, is_sam_or_bam
+from .utils import _warn_deprecated, is_fastq, is_gzipped_fastq, is_sam_or_bam
 
 __all__ = ["NGSTk", "NGSTools"]
 
@@ -190,6 +190,49 @@ class NGSTk:
         cmd += " OUTPUT=" + out_file
         cmd += " METRICS_FILE=" + metrics_file
         cmd += " REMOVE_DUPLICATES=" + remove_duplicates
+        return cmd
+
+    def simple_frip(self, input_bam: str, input_bed: str, threads: int = 4) -> str:
+        """Deprecated: use count_reads_in_peaks(). Removed in pypiper 0.17."""
+        _warn_deprecated("NGSTk.simple_frip()", "NGSTk.count_reads_in_peaks()")
+        return self.count_reads_in_peaks(input_bam, input_bed, threads)
+
+    def calc_frip(self, input_bam: str, input_bed: str, threads: int = 4) -> str:
+        """Deprecated: use count_reads_in_peaks(). Removed in pypiper 0.17.
+
+        Runs the count and returns it as text, as it did before 0.16.
+        """
+        _warn_deprecated("NGSTk.calc_frip()", "int(pm.checkprint(ngstk.count_reads_in_peaks()))")
+        cmd = self.count_reads_in_peaks(input_bam, input_bed, threads)
+        return subprocess.check_output(cmd, shell=True).decode().strip()
+
+    def calculate_frip(self, input_bam: str, input_bed: str, output: str, cpus: int = 4) -> str:
+        """Deprecated: use count_reads_in_peaks(). Removed in pypiper 0.17."""
+        _warn_deprecated(
+            "NGSTk.calculate_frip()",
+            'NGSTk.count_reads_in_peaks(bam, bed, tool="sambamba") + " > " + output',
+        )
+        return (
+            self.count_reads_in_peaks(input_bam, input_bed, cpus, tool="sambamba") + " > " + output
+        )
+
+    def bam2fastq(
+        self,
+        input_bam: str,
+        output_fastq: str,
+        output_fastq2: str | None = None,
+        unpaired_fastq: str | None = None,
+    ) -> str:
+        """Deprecated: use bam_to_fastq(). Removed in pypiper 0.17."""
+        _warn_deprecated("NGSTk.bam2fastq()", "NGSTk.bam_to_fastq()")
+        self._ensure_folders(output_fastq, output_fastq2, unpaired_fastq)
+        cmd = self.tools.java + " -Xmx" + self.pm.javamem
+        cmd += " -jar " + self.tools.picard + " SamToFastq"
+        cmd += " INPUT={0}".format(input_bam)
+        cmd += " FASTQ={0}".format(output_fastq)
+        if output_fastq2 is not None and unpaired_fastq is not None:
+            cmd += " SECOND_END_FASTQ={0}".format(output_fastq2)
+            cmd += " UNPAIRED_FASTQ={0}".format(unpaired_fastq)
         return cmd
 
     def bam_to_fastq(self, bam_file: str, out_fastq_pre: str, paired_end: bool) -> str:
